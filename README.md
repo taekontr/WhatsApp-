@@ -27,7 +27,8 @@ kullanım koşullarına aykırıdır ve WhatsApp numarayı kapatabilir. Bu yüzd
 
 ## Kurulum
 
-Node.js 20.6 ya da üstü gerekir (`node -v`).
+Node.js 20.6 ya da üstü gerekir (`node -v`). Sürekli açık bir sunucun yoksa aşağıdaki
+"Plesk'te zamanlanmış görevle kurulum" bölümüne geç.
 
 ```bash
 # Depoyu botun çalışacağı sunucuya kopyala
@@ -105,6 +106,41 @@ olan **Standard_B2ats_v2** (2 çekirdek, 1 GB RAM, AMD) en uygunu.
 Servis çökerse 30 saniye sonra kendiliğinden yeniden açılır. Numaranın oturumu kapanırsa ya da
 ayar eksikse bot 2 koduyla durur ve **yeniden denemez**; `journalctl` ne yapman gerektiğini yazar.
 Düzelttikten sonra `sudo systemctl restart bengi-whatsapp`.
+
+## Plesk'te zamanlanmış görevle kurulum (15 dakikada bir)
+
+Sürekli açık bir sunucu yoksa bot, Plesk'in **Zamanlanmış Görevler**'iyle 15 dakikada bir kısa süre
+çalışabilir. `tektur` komutu önce duyuru listesine bakar; yeni duyuru yoksa WhatsApp'a hiç bağlanmadan
+çıkar. Yeni duyuru varsa bağlanır, gönderir, kapanır. Duyurular gruba en geç 15 dakikada gider. Bu yolla
+gruplarda sohbet ve komutlar çalışmaz, çünkü onlar için botun sürekli açık olması gerekir.
+
+Plesk'te terminal olmadığı için numarayı kendi bilgisayarında bağlayıp klasörü öyle yüklersin.
+
+1. **Bilgisayarında hazırla** (Node.js 20.6 ya da üstü):
+   ```bash
+   git clone https://github.com/taekontr/WhatsApp-.git
+   cd WhatsApp-
+   npm ci --omit=dev
+   cp .env.ornek .env
+   ```
+   `.env`'de `VERI_KLASORU=veri` yap. Böylece oturum ve durum dosyası klasörün içindeki `veri/`'de durur.
+2. **Yan numarayı bağla:** `npm run gruplar`, QR'ı yan numarayla okut. Çıkan listeden duyuru grubunun
+   kimliğini `.env`'deki `WHATSAPP_GRUP`'a yaz. `npm run dene` ile kontrol et.
+3. **Paketle:** klasörün tamamını (`node_modules`, `.env` ve `veri/` dahil) zip'le. Bundan sonra botu
+   bilgisayarında çalıştırma; aynı oturum iki yerde açılırsa WhatsApp birini düşürür.
+4. **Yükle:** Plesk > Dosyalar'da zip'i aboneliğin ana klasörüne yükle ve aç. **httpdocs'un içine koyma**,
+   yoksa `.env` ve oturum dosyaları web'den okunabilir. Örnek yol: `/var/www/vhosts/ALAN_ADI/WhatsApp-`.
+5. **Node'u bul:** Plesk > Araçlar ve Ayarlar > Node.js'te yüklü sürümlere bak. 20.6 ya da üstü bir sürüm
+   lazım; yolu genelde `/opt/plesk/node/22/bin/node` gibidir.
+6. **Görevi ekle:** Plesk > Zamanlanmış Görevler > Görev Ekle > "Bir komut çalıştır":
+   ```
+   cd /var/www/vhosts/ALAN_ADI/WhatsApp- && /opt/plesk/node/22/bin/node --env-file=.env bot.js tektur >> veri/bot.log 2>&1
+   ```
+   Zamanlama: Cron tarzı `*/15 * * * *`. İlk tur o an yayında olan duyuruları gönderilmiş sayar,
+   sonrakileri atar.
+
+Bir şey gitmiyorsa `veri/bot.log`'a bak. "Oturum kapandı" yazıyorsa `veri/oturum`'u sil ve 1. ile 4.
+adımları yeniden yap.
 
 ## Ayarlar (`.env`)
 

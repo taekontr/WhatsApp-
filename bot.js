@@ -11,6 +11,8 @@
  *   node --env-file=.env bot.js           botu çalıştırır (ilk seferde QR ya da eşleştirme kodu verir)
  *   node --env-file=.env bot.js gruplar   bağlanır, numaranın gruplarını kimlikleriyle yazar, çıkar
  *   node --env-file=.env bot.js dene      WhatsApp'a bağlanmaz, şu an neyin gideceğini ekrana yazar
+ *   node --env-file=.env bot.js tektur    tek tur: yeni duyuru yoksa WhatsApp'a hiç bağlanmadan çıkar,
+ *                                          varsa bağlanır, gönderir, çıkar (Plesk zamanlanmış görevi için)
  *
  * Çıkış kodu 2: insan gerekiyor (ayar eksik, oturum kapandı, başka kopya açık); systemd
  * bu kodla yeniden başlatmaz (RestartPreventExitStatus=2), yoksa boşuna döner durur.
@@ -18,7 +20,7 @@
  * Gayriresmi bir kütüphane (Baileys) kullanır: WhatsApp'ın kurallarına aykırıdır, numara
  * kapatılabilir. Yalnız yan numarayla kullan.
  */
-import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
+import { mkdir, open, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import makeWASocket, { areJidsSameUser, Browsers, DisconnectReason, useMultiFileAuthState } from 'baileys';
@@ -144,6 +146,27 @@ async function baglan({ hazirOlunca, kapaninca }) {
     return sock;
 }
 
+/* ---------- Gönderme (sürekli mod ve tek tur ortak) ---------- */
+
+async function gonder(sock, grup, yeni, durum) {
+    for (const d of yeni) {
+        let gitti = false;
+        if (d.gorsel && AYAR.gorselGonder) {
+            try {
+                await sock.sendMessage(AYAR.grup, { image: { url: d.gorsel }, caption: d.metin });
+                gitti = true;
+            } catch (h) {
+                yaz(`#${d.id} görselle gitmedi, yalnız metin deneniyor:`, h.message);
+            }
+        }
+        if (!gitti) await sock.sendMessage(AYAR.grup, { text: d.metin });
+        durum.gonderilenler.add(d.id);
+        await durumYaz(durum.gonderilenler);
+        yaz(`#${d.id} "${d.baslik}" → ${grup.subject}`);
+        await bekle(4000 + Math.random() * 4000); // art arda yağdırmasın
+    }
+}
+
 /* ---------- Komutlar ---------- */
 
 async function gruplariListele() {
@@ -217,22 +240,7 @@ async function calis() {
             }
             const duyurular = await duyurulariCek();
             const yeni = duyurular.filter((d) => !durum.gonderilenler.has(d.id)).slice(0, AYAR.turBasinaEnFazla);
-            for (const d of yeni) {
-                let gitti = false;
-                if (d.gorsel && AYAR.gorselGonder) {
-                    try {
-                        await sock.sendMessage(AYAR.grup, { image: { url: d.gorsel }, caption: d.metin });
-                        gitti = true;
-                    } catch (h) {
-                        yaz(`#${d.id} görselle gitmedi, yalnız metin deneniyor:`, h.message);
-                    }
-                }
-                if (!gitti) await sock.sendMessage(AYAR.grup, { text: d.metin });
-                durum.gonderilenler.add(d.id);
-                await durumYaz(durum.gonderilenler);
-                yaz(`#${d.id} "${d.baslik}" → ${grup.subject}`);
-                await bekle(4000 + Math.random() * 4000); // art arda yağdırmasın
-            }
+            await gonder(sock, grup, yeni, durum);
         } catch (h) {
             yaz('Tur hatası (sonraki turda yeniden denenir):', h.message);
         } finally {
@@ -274,7 +282,76 @@ async function calis() {
     process.on('SIGTERM', kapat);
 }
 
-const komutlar = { calis, gruplar: gruplariListele, dene };
+/**
+ * Tek tur (Plesk zamanlanmış görevi için): sürekli açık kalmaz.
+ * Yeni duyuru yoksa WhatsApp'a hiç bağlanmadan çıkar; varsa bağlanır, gönderir, kapanır.
+ * Aynı anda iki tur çalışmasın diye veri klasöründe kilit dosyası tutar.
+ */
+async function tekTur() {
+    if (!grupKimligiDogruMu(AYAR.grup)) {
+        console.error('WHATSAPP_GRUP eksik ya da yanlış (biçim: 1203630...@g.us). Önce "npm run gruplar" ile kimliği bul.');
+        process.exit(2);
+    }
+    await mkdir(AYAR.veriKlasoru, { recursive: true, mode: 0o700 });
+    const kilit = join(AYAR.veriKlasoru, 'tur.kilit');
+    try {
+        const k = await stat(kilit);
+        if (Date.now() - k.mtimeMs < 10 * 60 * 1000) { yaz('Önceki tur hâlâ sürüyor, bu tur atlandı.'); return; }
+        await unlink(kilit); // 10 dakikadan eski kilit: önceki tur yarıda kalmış
+    } catch (h) { if (h.code !== 'ENOENT') throw h; }
+    const kilitDosyasi = await open(kilit, 'wx');
+    await kilitDosyasi.close();
+    const bitir = async (kod) => { try { await unlink(kilit); } catch {} process.exit(kod); };
+    setTimeout(() => { yaz('Tur 3 dakikada bitmedi, kapanıyor.'); bitir(1); }, 3 * 60 * 1000).unref();
+
+    try {
+        let durum = await durumOku();
+        const duyurular = await duyurulariCek();
+        if (durum.ilk) {
+            durum = { ilk: false, gonderilenler: new Set(duyurular.map((d) => d.id)) };
+            await durumYaz(durum.gonderilenler);
+            yaz(`İlk tur: şu an yayında olan ${duyurular.length} duyuru gönderilmiş sayıldı, bundan sonrakiler gidecek.`);
+            return bitir(0);
+        }
+        const yeni = duyurular.filter((d) => !durum.gonderilenler.has(d.id)).slice(0, AYAR.turBasinaEnFazla);
+        if (!yeni.length) return bitir(0); // sessizce çık: günlüğü doldurmasın
+
+        yaz(`${yeni.length} yeni duyuru var, WhatsApp'a bağlanılıyor.`);
+        const ac = () => baglan({
+            hazirOlunca: async (sock) => {
+                try {
+                    const grup = await sock.groupMetadata(AYAR.grup);
+                    await gonder(sock, grup, yeni, durum);
+                    await bekle(3000); // son mesaj yola çıksın
+                } catch (h) {
+                    yaz('Gönderilemedi (sonraki turda yeniden denenir):', h.message);
+                    await sock.end(undefined).catch(() => {});
+                    return bitir(1);
+                }
+                await sock.end(undefined).catch(() => {});
+                bitir(0);
+            },
+            kapaninca: (kod) => {
+                if (kod === DisconnectReason.restartRequired) return ac();
+                if (kod === DisconnectReason.loggedOut) {
+                    yaz(`Oturum kapandı. Yeniden eşleştirmek için ${OTURUM} klasörünü sil ve README'deki eşleştirme adımını yap.`);
+                    return bitir(2);
+                }
+                if (kod === DisconnectReason.connectionReplaced) {
+                    yaz('Aynı oturum başka bir yerde açık. Botu iki yerde birden çalıştırma.');
+                    return bitir(2);
+                }
+                if (kod !== undefined) { yaz('Bağlantı kapandı, kod:', kod, '(sonraki turda yeniden denenir)'); bitir(1); }
+            },
+        });
+        await ac();
+    } catch (h) {
+        yaz('Tur hatası (sonraki turda yeniden denenir):', h.message);
+        bitir(1);
+    }
+}
+
+const komutlar = { calis, gruplar: gruplariListele, dene, tektur: tekTur };
 if (!komutlar[komut]) {
     console.error(`Bilinmeyen komut: ${komut}. Kullanılabilenler: ${Object.keys(komutlar).join(', ')}`);
     process.exit(1);
