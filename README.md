@@ -1,9 +1,10 @@
 # Bengi WhatsApp duyuru botu
 
-Yönetim > Genel Site > Duyurular'da yayına giren her yeni duyuruyu WhatsApp Topluluğu'nun
-duyuru grubuna kendiliğinden atar. Elle paylaşmak istersen aynı sayfada her duyurunun yanında
-"WhatsApp'ta paylaş" düğmesi var; bot ondan bağımsız. Bot sitenin kodunun parçası değildir,
-ayrı bir sunucuda (Azure) çalışır ve siteye yalnız herkese açık duyuru listesinden bakar.
+Yönetim > Genel Site > Duyurular'da yayına giren duyuruları ve panelden yazılan mesajları WhatsApp
+gruplarına atar. **2.0 ile bot üye sitesinden yönetilir:** numarayı Yönetim > Komuta > WhatsApp Botu
+sayfasında QR okutarak bağlarsın, grupları orada seçersin, gönderimleri orada görürsün. Sunucuda
+terminal gerekmez. Eski yol (grup kimliğini `.env`'ye yazıp terminalde QR okutmak) hâlâ çalışır,
+aşağıda "Eski yol" başlığında duruyor.
 
 ## Önce bunu oku: numara kapanabilir
 
@@ -15,7 +16,58 @@ kullanım koşullarına aykırıdır ve WhatsApp numarayı kapatabilir. Bu yüzd
   gelen mesajlara cevap vermez. Bu riski azaltır ama sıfırlamaz.
 - Numara kapanırsa bot "Oturum kapandı" der ve durur. Duyurular yine sitede ve paylaş düğmesinde durur.
 
-## Nasıl çalışır
+## Önerilen kurulum: panelden yönetim (site modu)
+
+Bu modda bot her dakika kısa bir tur atar: siteye "iş var mı" diye sorar, iş yoksa WhatsApp'a hiç
+bağlanmadan çıkar. Panelde Eşleştir'e bastıysan QR'ları panele yollar; sırada mesaj varsa bağlanır,
+gönderir, sonucu panele yazar. Duyurular ve mesajlar gruba en geç bir iki dakikada gider.
+
+1. **Sitede hazırla:** Yönetim > Kurulum'dan güncellemeyi kur (`sql/102`). Sonra Yönetim > Komuta >
+   WhatsApp Botu > Kurulum kartında **Anahtar oluştur**'a bas. Anahtar yalnız bir kez görünür, `.env`
+   satırlarını oradan kopyala.
+2. **Bilgisayarında klasörü hazırla** (Node.js 20.6 ya da üstü):
+   ```bash
+   git clone https://github.com/taekontr/WhatsApp-.git
+   cd WhatsApp-
+   npm ci --omit=dev
+   cp .env.ornek .env
+   ```
+   `.env`'ye paneldeki üç satırı yapıştır: `SITE_API`, `SITE_ANAHTARI`, `VERI_KLASORU=veri`.
+   Numarayı burada bağlamana gerek yok.
+3. **Paketle ve yükle:** klasörün tamamını (`node_modules` ve `.env` dahil) zip'le, Plesk > Dosyalar'da
+   aboneliğin ana klasörüne yükle ve aç. **httpdocs'un içine koyma.** Örnek yol:
+   `/var/www/vhosts/ALAN_ADI/WhatsApp-`.
+4. **Görevi ekle:** Plesk > Zamanlanmış Görevler > Görev Ekle > "Bir komut çalıştır":
+   ```
+   cd /var/www/vhosts/ALAN_ADI/WhatsApp- && /opt/plesk/node/22/bin/node --env-file=.env bot.js tektur >> veri/bot.log 2>&1
+   ```
+   Zamanlama: Cron tarzı `* * * * *` (her dakika). Node yolunu Plesk > Araçlar ve Ayarlar > Node.js'ten
+   kontrol et. Eski 15 dakikalık görev varsa onu sil; iki görev aynı anda çalışmasın.
+5. **Numarayı bağla:** panelde Eşleştir'e bas. Bir iki dakika içinde QR kodu sayfada çıkar; yan numaranın
+   telefonunda WhatsApp > Bağlı cihazlar > Cihaz bağla ile okut. QR okutmak zorsa "kodla bağla"yı seç,
+   numarayı yaz, çıkan 8 haneli kodu telefonda "Telefon numarasıyla bağla"ya gir.
+6. **Grupları seç ve aç:** bağlandıktan sonra bot numaranın gruplarını panele yollar. Ayarlar kartında
+   Topluluk ve Ekip duyuru gruplarını seç, **Gönderim açık**'ı işaretle, kaydet.
+
+Panelde "Bot sessiz" yazıyorsa görev çalışmıyordur: `veri/bot.log`'a bak. Komutu elle denemek için
+`node --env-file=.env bot.js dene` anahtarın doğru olduğunu ve sıradaki mesaj sayısını yazar.
+
+Site modunda çalışan komutlar:
+
+| Komut | Ne yapar |
+|---|---|
+| `bot.js tektur` | Bir tur atar ve çıkar (Plesk görevi bunu çalıştırır) |
+| `bot.js` | Sürekli açık sunucuda dakikada bir tur atar |
+| `bot.js dene` | Anahtarı ve bağlantıyı dener, hiçbir şey göndermez |
+
+Diğer modüller WhatsApp'a bu kuyruktan yazar: sitede `wb_gruba_yaz('ekip', $metin)` çağrısı mesajı
+sıraya koyar, bot bir sonraki turda gönderir (ayrıntı sitenin `includes/whatsapp_bot.php` dosyasında).
+
+## Eski yol: grup kimliği `.env`'de
+
+`SITE_ANAHTARI` boşsa bot eski gibi çalışır: herkese açık duyuru listesine bakar, `WHATSAPP_GRUP`'a atar.
+
+## Nasıl çalışır (eski yol)
 
 1. Birkaç dakikada bir `https://uye.bengi.org.tr/api/genel/duyurular.php`'ye bakar. Bu, bengi.org.tr'nin
    gösterdiği herkese açık duyuru listesi; anahtar ya da veritabanı şifresi gerekmez.
@@ -153,18 +205,28 @@ adımları yeniden yap.
 | `ESLESTIRME_NUMARASI` | QR yerine eşleştirme kodu almak için yan numara | boş |
 | `VERI_KLASORU` | Oturum ve `durum.json`'un yeri | `~/.bengi-whatsapp-bot` |
 | `DUYURU_API` | Duyuruların okunduğu adres | uye.bengi.org.tr'deki uç |
+| `SITE_API` | Site modunda panelin bot adresi | uye.bengi.org.tr'deki uç |
+| `SITE_ANAHTARI` | Panelde oluşturulan bot anahtarı; doluysa site modu açılır | boş |
+
+Site modunda grup, aralık, görsel ve eşleştirme ayarları panelden gelir; `WHATSAPP_GRUP` ve benzerleri
+okunmaz, yalnız `VERI_KLASORU` kullanılır.
 
 ## Güvenlik
 
 - `VERI_KLASORU/oturum` numaranın anahtarıdır: bu klasörü ele geçiren yan numarayla mesaj atabilir.
   Kimseyle paylaşma, depoya koyma, web klasörünün içine koyma.
 - Botu iki yerde birden çalıştırma; WhatsApp ikisinden birini düşürür.
-- Bağlantıyı kesmek için yan numaranın telefonunda **Bağlı cihazlar**'dan "Bengi Duyuru"yu çıkar.
+- Bağlantıyı kesmek için panelde **Bağlantıyı kes**'e bas ya da yan numaranın telefonunda **Bağlı cihazlar**'dan "Bengi Duyuru"yu çıkar.
+- Bot anahtarı (`SITE_ANAHTARI`) paneli bota açar: kimseyle paylaşma. Sızarsa panelden yeni anahtar oluştur, eskisi geçersiz olur.
 
 ## Sık sorunlar
 
-- **"Oturum kapandı"**: numara bağlı cihazlardan çıkarılmış ya da kapatılmış. `VERI_KLASORU/oturum`'u
-  sil, `npm run gruplar` ile yeniden bağla.
+- **"Oturum kapandı"**: numara bağlı cihazlardan çıkarılmış ya da kapatılmış. Site modunda bot oturumu
+  kendisi siler, panelden yeniden eşleştir. Eski yolda `VERI_KLASORU/oturum`'u sil, `npm run gruplar` ile
+  yeniden bağla.
+- **Panelde QR çıkmıyor**: görev her dakika çalışıyor mu, `veri/bot.log`'da hata var mı bak. Panelde son
+  hata da yazar.
+- **Anahtar yanlış**: panelden yeni anahtar oluştur, `.env`'deki `SITE_ANAHTARI`'nı değiştir.
 - **"Grup okunamadı"**: numara grupta değil ya da `WHATSAPP_GRUP` yanlış.
 - **Bir duyuru yeniden gitsin istiyorum**: `durum.json`'daki listeden o numarayı sil, botu yeniden başlat.
 - **Hiçbir şey gitmiyor**: `npm run dene` çalıştır; duyuru sitede yayında mı (Yayında kutusu, yayın tarihi)

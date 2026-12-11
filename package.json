@@ -1,8 +1,8 @@
 {
   "name": "bengi-whatsapp-bot",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "Bengi duyurularını WhatsApp Topluluğu'nun duyuru grubuna atan küçük bot",
+  "description": "Bengi duyurularını ve yönetim panelinden yazılan mesajları WhatsApp duyuru gruplarına atan küçük bot",
   "type": "module",
   "main": "bot.js",
   "engines": {
@@ -11,7 +11,8 @@
   "scripts": {
     "basla": "node --env-file=.env bot.js",
     "gruplar": "node --env-file=.env bot.js gruplar",
-    "dene": "node --env-file=.env bot.js dene"
+    "dene": "node --env-file=.env bot.js dene",
+    "tektur": "node --env-file=.env bot.js tektur"
   },
   "dependencies": {
     "baileys": "7.2.0",

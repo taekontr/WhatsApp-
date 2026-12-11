@@ -7,6 +7,12 @@
  * ve varsa görselini tek gruba yollar. Gönderdiklerini veri klasöründeki durum.json'da tutar.
  * İlk açılışta o an yayında olan duyuruları "gönderildi" sayar, eskileri gruba boca etmez.
  *
+ * Site modu (önerilen): .env'de SITE_ANAHTARI varsa bot her şeyi uye.bengi.org.tr'deki yönetim panelinden alır
+ * (Yönetim > Komuta > WhatsApp Botu): numarayı panelde QR ile bağlarsın, grupları orada seçersin, duyurular ve
+ * panelden yazılan mesajlar oradaki sıradan gelir. Bot iki gruba (topluluk ve ekip duyuru) yazar, özel mesaj atmaz.
+ * Siteyle tek uçtan konuşur: SITE_API (api/whatsapp/bot.php), X-Bengi-Bot-Anahtar başlığıyla.
+ * Site modunda WHATSAPP_GRUP ve durum.json kullanılmaz.
+ *
  * Komutlar (ayrıntı README.md):
  *   node --env-file=.env bot.js           botu çalıştırır (ilk seferde QR ya da eşleştirme kodu verir)
  *   node --env-file=.env bot.js gruplar   bağlanır, numaranın gruplarını kimlikleriyle yazar, çıkar
@@ -23,10 +29,29 @@
 import { mkdir, open, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import makeWASocket, { areJidsSameUser, Browsers, DisconnectReason, useMultiFileAuthState } from 'baileys';
-import pino from 'pino';
-import qrcode from 'qrcode-terminal';
+import { readFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 
+/* Kütüphaneler ilk gerektiğinde yüklenir: yeni bir şey yokken tur bir saniyede biter (dakikada bir çalışabilsin) */
+let K = null;
+async function kutuphane() {
+    if (K) return K;
+    const b = await import('baileys');
+    const pino = (await import('pino')).default;
+    K = {
+        makeWASocket: b.default?.default ?? b.default ?? b.makeWASocket,
+        areJidsSameUser: b.areJidsSameUser,
+        Browsers: b.Browsers,
+        DisconnectReason: b.DisconnectReason,
+        useMultiFileAuthState: b.useMultiFileAuthState,
+        pino,
+    };
+    return K;
+}
+/* DisconnectReason kodları (Baileys): kütüphaneyi yüklemeden karşılaştırabilmek için */
+const KOD = { loggedOut: 401, connectionReplaced: 440, restartRequired: 515 };
+
+const SURUM = (() => { try { return JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version; } catch { return '?'; } })();
 const env = process.env;
 const AYAR = {
     api: env.DUYURU_API || 'https://uye.bengi.org.tr/api/genel/duyurular.php',
@@ -36,7 +61,10 @@ const AYAR = {
     gorselGonder: env.GORSEL_GONDER !== '0',
     veriKlasoru: env.VERI_KLASORU || join(homedir(), '.bengi-whatsapp-bot'),
     eslestirmeNumarasi: (env.ESLESTIRME_NUMARASI || '').replace(/\D/g, ''),
+    siteApi: (env.SITE_API || 'https://uye.bengi.org.tr/api/whatsapp/bot.php').trim(),
+    siteAnahtari: (env.SITE_ANAHTARI || '').trim(),
 };
+const SITE_MODU = AYAR.siteAnahtari !== '';
 const OTURUM = join(AYAR.veriKlasoru, 'oturum');
 const DURUM = join(AYAR.veriKlasoru, 'durum.json');
 const komut = process.argv[2] || 'calis';
@@ -99,10 +127,11 @@ function grupKimligiDogruMu(jid) {
     return /^[0-9-]+@g\.us$/.test(jid);
 }
 
-async function baglan({ hazirOlunca, kapaninca }) {
+async function baglan({ hazirOlunca, kapaninca, eslestirme = null }) {
+    const { makeWASocket, Browsers, useMultiFileAuthState, pino } = await kutuphane();
     await mkdir(OTURUM, { recursive: true, mode: 0o700 });
     const { state, saveCreds } = await useMultiFileAuthState(OTURUM);
-    if (!state.creds.me && !process.stdout.isTTY) {
+    if (!state.creds.me && !process.stdout.isTTY && !eslestirme) {
         /* systemd altında QR'ı kimse göremez; eşleştirme terminalden yapılır */
         yaz('Numara henüz bağlı değil. Önce terminalde "npm run gruplar" ile eşleştir, sonra servisi başlat.');
         process.exit(2);
@@ -119,7 +148,18 @@ async function baglan({ hazirOlunca, kapaninca }) {
     sock.ev.on('creds.update', saveCreds);
 
     sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
-        if (qr) {
+        if (qr && eslestirme) {
+            /* Site modu: QR'ı ya da kodu panele yolla, Eser oradan okutur */
+            try {
+                if (eslestirme.yontem === 'kod' && eslestirme.numara) {
+                    if (!kodIstendi) { kodIstendi = true; await eslestirme.kodGeldi(await sock.requestPairingCode(eslestirme.numara)); }
+                } else {
+                    await eslestirme.qrGeldi(qr);
+                }
+            } catch (h) {
+                yaz('Eşleştirme bilgisi panele gönderilemedi:', h.message);
+            }
+        } else if (qr) {
             if (AYAR.eslestirmeNumarasi && !kodIstendi) {
                 kodIstendi = true;
                 try {
@@ -131,7 +171,7 @@ async function baglan({ hazirOlunca, kapaninca }) {
                 }
             } else if (!AYAR.eslestirmeNumarasi) {
                 yaz('Yan numaranın telefonunda: WhatsApp > Bağlı cihazlar > Cihaz bağla, sonra bu QR\'ı okut:');
-                qrcode.generate(qr, { small: true });
+                (await import('qrcode-terminal')).default.generate(qr, { small: true });
             }
         }
         if (connection === 'open') {
@@ -170,6 +210,7 @@ async function gonder(sock, grup, yeni, durum) {
 /* ---------- Komutlar ---------- */
 
 async function gruplariListele() {
+    const { areJidsSameUser } = await kutuphane();
     await baglan({
         hazirOlunca: async (sock) => {
             const gruplar = Object.values(await sock.groupFetchAllParticipating());
@@ -190,7 +231,7 @@ async function gruplariListele() {
             process.exit(0);
         },
         kapaninca: (kod) => {
-            if (kod === DisconnectReason.restartRequired) return gruplariListele(); // ilk eşleşmeden sonra olağan
+            if (kod === KOD.restartRequired) return gruplariListele(); // ilk eşleşmeden sonra olağan
             yaz('Bağlantı kapandı, kod:', kod);
             process.exit(1);
         },
@@ -257,15 +298,15 @@ async function calis() {
             },
             kapaninca: (kod) => {
                 hazir = false;
-                if (kod === DisconnectReason.loggedOut) {
+                if (kod === KOD.loggedOut) {
                     yaz(`Oturum kapandı (numara bağlı cihazlardan çıkarılmış ya da engellenmiş olabilir). Yeniden eşleştirmek için ${OTURUM} klasörünü sil ve botu yeniden başlat.`);
                     process.exit(2);
                 }
-                if (kod === DisconnectReason.connectionReplaced) {
+                if (kod === KOD.connectionReplaced) {
                     yaz('Aynı oturum başka bir yerde açıldı. Botu iki yerde birden çalıştırma; bu kopya kapanıyor.');
                     process.exit(2);
                 }
-                const gecikme = kod === DisconnectReason.restartRequired ? 0 : bekleme;
+                const gecikme = kod === KOD.restartRequired ? 0 : bekleme;
                 bekleme = Math.min(bekleme * 2, 5 * 60 * 1000);
                 yaz(`Bağlantı koptu (kod ${kod ?? '?'}), ${Math.round(gecikme / 1000)} sn sonra yeniden bağlanılıyor.`);
                 setTimeout(() => ac().catch((h) => { yaz('Yeniden bağlanamadı:', h.message); process.exit(1); }), gecikme);
@@ -332,12 +373,12 @@ async function tekTur() {
                 bitir(0);
             },
             kapaninca: (kod) => {
-                if (kod === DisconnectReason.restartRequired) return ac();
-                if (kod === DisconnectReason.loggedOut) {
+                if (kod === KOD.restartRequired) return ac();
+                if (kod === KOD.loggedOut) {
                     yaz(`Oturum kapandı. Yeniden eşleştirmek için ${OTURUM} klasörünü sil ve README'deki eşleştirme adımını yap.`);
                     return bitir(2);
                 }
-                if (kod === DisconnectReason.connectionReplaced) {
+                if (kod === KOD.connectionReplaced) {
                     yaz('Aynı oturum başka bir yerde açık. Botu iki yerde birden çalıştırma.');
                     return bitir(2);
                 }
@@ -351,7 +392,247 @@ async function tekTur() {
     }
 }
 
-const komutlar = { calis, gruplar: gruplariListele, dene, tektur: tekTur };
+
+/* ================= Site modu (panelden yönetim) ================= */
+
+async function siteIstek(islem, veri = {}) {
+    const yanit = await fetch(AYAR.siteApi, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Bengi-Bot-Anahtar': AYAR.siteAnahtari, 'User-Agent': `BengiWhatsAppBot/${SURUM}` },
+        body: JSON.stringify({ islem, ...veri }),
+        signal: AbortSignal.timeout(20000),
+    });
+    let json;
+    try { json = await yanit.json(); } catch { throw new Error(`site ${yanit.status} döndü`); }
+    if (!json.ok) throw new Error(`site: ${json.hata || yanit.status}`);
+    return json.veri;
+}
+
+/** Siteye sorunu bildirir; o da olmazsa yalnız günlüğe yazar. */
+async function siteyeHata(mesaj) {
+    yaz(mesaj);
+    try { await siteIstek('hata', { mesaj: String(mesaj).slice(0, 480) }); } catch {}
+}
+
+/** Kayıtlı oturum: numara bağlı mı, hangi numara. */
+async function oturumBilgisi() {
+    try {
+        const c = JSON.parse(await readFile(join(OTURUM, 'creds.json'), 'utf8'));
+        return c?.me?.id ? { eslesmis: true, numara: c.me.id } : { eslesmis: false, numara: null };
+    } catch {
+        return { eslesmis: false, numara: null };
+    }
+}
+
+async function oturumuSil() {
+    await rm(OTURUM, { recursive: true, force: true });
+}
+
+/** Numaranın grupları, panelde seçmek için. */
+async function gruplariBildir(sock) {
+    const { areJidsSameUser } = await kutuphane();
+    const benler = [sock.user?.id, sock.user?.lid].filter(Boolean);
+    const benMiyim = (p) => benler.some((b) => areJidsSameUser(p.id, b) || (p.phoneNumber && areJidsSameUser(p.phoneNumber, b)) || (p.lid && areJidsSameUser(p.lid, b)));
+    const gruplar = Object.values(await sock.groupFetchAllParticipating()).map((g) => ({
+        id: g.id,
+        ad: g.subject || '',
+        uye: g.size || g.participants?.length || 0,
+        duyuru: Boolean(g.isCommunityAnnounce || g.announce),
+        yonetici: Boolean(g.participants?.find(benMiyim)?.admin),
+        topluluk: Boolean(g.isCommunity),
+    }));
+    await siteIstek('gruplar', { gruplar });
+    yaz(`${gruplar.length} grup panele bildirildi.`);
+}
+
+/** Sıradaki mesajları gönderir, her birinin sonucunu siteye bildirir. */
+async function siteGonder(sock, gonderimler, gorselAcik) {
+    for (const g of gonderimler) {
+        try {
+            let gitti = false;
+            if (g.gorsel && gorselAcik) {
+                try {
+                    await sock.sendMessage(g.grup, { image: { url: g.gorsel }, caption: g.metin });
+                    gitti = true;
+                } catch (h) {
+                    yaz(`#${g.id} görselle gitmedi, yalnız metin deneniyor:`, h.message);
+                }
+            }
+            if (!gitti) await sock.sendMessage(g.grup, { text: g.metin });
+            await siteIstek('sonuc', { id: g.id, basarili: true });
+            yaz(`#${g.id} gönderildi → ${g.grup}`);
+        } catch (h) {
+            yaz(`#${g.id} gönderilemedi:`, h.message);
+            await siteIstek('sonuc', { id: g.id, basarili: false, hata: String(h.message || h).slice(0, 400) }).catch(() => {});
+        }
+        await bekle(3000 + Math.random() * 3000); // art arda yağdırmasın
+    }
+}
+
+/**
+ * Bir site turu: siteye "buradayım" der, cevaba göre ya hiçbir şey yapmadan çıkar ya da WhatsApp'a bağlanıp
+ * eşleşir / grupları bildirir / sıradakileri gönderir / bağlantıyı keser. Dönüş: çıkış kodu.
+ */
+async function siteTuru() {
+    const oturum = await oturumBilgisi();
+    const cevap = await siteIstek('nabiz', { surum: SURUM, eslesmis: oturum.eslesmis, numara: oturum.numara });
+
+    if (cevap.cikis) {
+        if (oturum.eslesmis) {
+            yaz('Panelden bağlantıyı kes denmiş, numaranın oturumu kapatılıyor.');
+            await new Promise((bitti) => {
+                const zaman = setTimeout(bitti, 60000);
+                baglan({
+                    hazirOlunca: async (sock) => { try { await sock.logout(); } catch {} clearTimeout(zaman); bitti(); },
+                    kapaninca: () => { clearTimeout(zaman); bitti(); },
+                }).catch(() => { clearTimeout(zaman); bitti(); });
+            });
+        }
+        await oturumuSil();
+        await siteIstek('oturum_kapandi', { mesaj: 'Bağlantı panelden kesildi.' });
+        return 0;
+    }
+
+    if (!oturum.eslesmis) {
+        if (!cevap.eslestir) return 0; // eşleştirme istenmemiş: sessizce çık
+        return await siteEslestir(cevap.eslestir);
+    }
+
+    const gonderimler = Array.isArray(cevap.gonderimler) ? cevap.gonderimler : [];
+    if (!cevap.gruplari_yenile && !gonderimler.length) return 0; // yapacak iş yok: WhatsApp'a hiç bağlanma
+
+    yaz(`WhatsApp'a bağlanılıyor (${gonderimler.length} mesaj${cevap.gruplari_yenile ? ', grup listesi' : ''}).`);
+    return await new Promise((bitti) => {
+        const ac = () => baglan({
+            hazirOlunca: async (sock) => {
+                let kod = 0;
+                try {
+                    if (cevap.gruplari_yenile) await gruplariBildir(sock);
+                    await siteGonder(sock, gonderimler, cevap.gorsel !== false);
+                    await bekle(2500); // son mesaj yola çıksın
+                } catch (h) {
+                    await siteyeHata(`Tur yarıda kaldı: ${h.message}`);
+                    kod = 1;
+                }
+                await sock.end(undefined).catch(() => {});
+                bitti(kod);
+            },
+            kapaninca: async (kod) => {
+                if (kod === KOD.restartRequired) return ac();
+                if (kod === KOD.loggedOut) {
+                    await oturumuSil();
+                    await siteIstek('oturum_kapandi', { mesaj: 'WhatsApp numaranın oturumunu kapattı (bağlı cihazlardan çıkarılmış ya da engellenmiş olabilir). Panelden yeniden eşleştir.' }).catch(() => {});
+                    return bitti(2);
+                }
+                if (kod === KOD.connectionReplaced) { await siteyeHata('Aynı oturum başka bir yerde açık. Botu iki yerde birden çalıştırma.'); return bitti(2); }
+                if (kod !== undefined) { await siteyeHata(`WhatsApp bağlantısı kapandı (kod ${kod}), sonraki turda yeniden denenecek.`); bitti(1); }
+            },
+        }).catch(async (h) => { await siteyeHata(`Bağlanılamadı: ${h.message}`); bitti(1); });
+        ac();
+    });
+}
+
+/** Panelden eşleştirme: QR'ları (ya da kodu) panele yollar, numara bağlanana ya da süre dolana kadar bekler. */
+async function siteEslestir({ yontem, numara, sure_sn: sureSn }) {
+    await oturumuSil(); // yarım kalmış eski bir eşleşme kalıntısı olmasın
+    const sure = Math.min(Math.max(Number(sureSn) || 240, 60), 270) * 1000;
+    yaz(`Eşleştirme başladı (${yontem === 'kod' ? 'kodla' : 'QR ile'}), ${Math.round(sure / 1000)} sn beklenecek.`);
+    let sonQr = null;
+    return await new Promise((bitti) => {
+        let bitmis = false;
+        const son = async (kod, mesaj) => {
+            if (bitmis) return;
+            bitmis = true;
+            clearTimeout(zaman);
+            if (mesaj) await siteyeHata(mesaj);
+            bitti(kod);
+        };
+        let soket = null;
+        const zaman = setTimeout(async () => {
+            try { soket?.end(undefined); } catch {}
+            await oturumuSil();
+            son(0, 'QR okutulmadı, süre doldu. Panelde eşleştirme sürüyorsa bot bir sonraki turunda yeni QR getirir.');
+        }, sure);
+        const ac = () => baglan({
+            eslestirme: {
+                yontem,
+                numara: String(numara || '').replace(/\D/g, ''),
+                qrGeldi: async (qr) => { if (qr !== sonQr) { sonQr = qr; await siteIstek('qr', { qr }); yaz('Yeni QR panele gönderildi.'); } },
+                kodGeldi: async (kod) => { await siteIstek('kod', { kod }); yaz('Eşleştirme kodu panele gönderildi.'); },
+            },
+            hazirOlunca: async (sock) => {
+                try {
+                    await siteIstek('eslesti', { numara: sock.user?.id || '' });
+                    yaz('Numara bağlandı, panele bildirildi.');
+                    await bekle(4000); // ilk senkron otursun
+                    await gruplariBildir(sock).catch((h) => yaz('Gruplar alınamadı (sonraki turda yeniden):', h.message));
+                } catch (h) {
+                    yaz('Panele bildirilemedi:', h.message);
+                }
+                await sock.end(undefined).catch(() => {});
+                son(0);
+            },
+            kapaninca: async (kod) => {
+                if (bitmis) return;
+                if (kod === KOD.restartRequired) { soket = await ac(); return; } // QR okutulunca olağan
+                if (kod === KOD.loggedOut) { await oturumuSil(); return son(1, 'WhatsApp eşleşmeyi kabul etmedi. Panelde yeniden dene.'); }
+                if (kod !== undefined) { await oturumuSil(); return son(1, `Eşleştirme sırasında bağlantı kapandı (kod ${kod}). Bot bir sonraki turunda yeniden dener.`); }
+            },
+        });
+        ac().then((s) => { soket = s; }).catch((h) => son(1, `Eşleştirme başlatılamadı: ${h.message}`));
+    });
+}
+
+/** Kilitli tek tur (Plesk zamanlanmış görevi): site modunda siteTuru, yoksa eski tekTur. */
+async function kilitliTur(is, enFazlaDk) {
+    await mkdir(AYAR.veriKlasoru, { recursive: true, mode: 0o700 });
+    const kilit = join(AYAR.veriKlasoru, 'tur.kilit');
+    try {
+        const k = await stat(kilit);
+        if (Date.now() - k.mtimeMs < 10 * 60 * 1000) { yaz('Önceki tur hâlâ sürüyor, bu tur atlandı.'); return 0; }
+        await unlink(kilit); // 10 dakikadan eski kilit: önceki tur yarıda kalmış
+    } catch (h) { if (h.code !== 'ENOENT') throw h; }
+    const kilitDosyasi = await open(kilit, 'wx');
+    await kilitDosyasi.close();
+    const birak = async () => { try { await unlink(kilit); } catch {} };
+    setTimeout(async () => { yaz(`Tur ${enFazlaDk} dakikada bitmedi, kapanıyor.`); await birak(); process.exit(1); }, enFazlaDk * 60 * 1000).unref();
+    try {
+        return await is();
+    } finally {
+        await birak();
+    }
+}
+
+async function siteTekTur() {
+    try {
+        process.exit(await kilitliTur(siteTuru, 6));
+    } catch (h) {
+        await siteyeHata(`Tur hatası (sonraki turda yeniden denenir): ${h.message}`);
+        process.exit(1);
+    }
+}
+
+/** Sürekli açık sunucuda site modu: dakikada bir tur. */
+async function siteCalis() {
+    yaz(`Bot site modunda çalışıyor (${AYAR.siteApi}), dakikada bir bakar.`);
+    for (;;) {
+        try { await kilitliTur(siteTuru, 6); } catch (h) { await siteyeHata(`Tur hatası: ${h.message}`); }
+        await bekle(60000);
+    }
+}
+
+/** Site modunda "dene": bağlantıyı ve anahtarı sınar, hiçbir şeyi değiştirmez. */
+async function siteDene() {
+    const o = await oturumBilgisi();
+    yaz(`Site: ${AYAR.siteApi}`);
+    yaz(`Numara: ${o.eslesmis ? o.numara : 'bağlı değil (panelden eşleştir)'}`);
+    const v = await siteIstek('kontrol', { surum: SURUM });
+    yaz(`Anahtar doğru. Gönderim ${v.acik ? 'açık' : 'kapalı'}, sırada ${v.sirada} mesaj${v.eslestirme ? ', panelde eşleştirme bekleniyor' : ''}.`);
+}
+
+const komutlar = SITE_MODU
+    ? { calis: siteCalis, gruplar: gruplariListele, dene: siteDene, tektur: siteTekTur }
+    : { calis, gruplar: gruplariListele, dene, tektur: tekTur };
 if (!komutlar[komut]) {
     console.error(`Bilinmeyen komut: ${komut}. Kullanılabilenler: ${Object.keys(komutlar).join(', ')}`);
     process.exit(1);
