@@ -5,3 +5,5 @@ durum.json
 veri/
 *.log
 *.zip
+kutuphane/
+node/

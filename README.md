@@ -1,5 +1,8 @@
 # Bengi WhatsApp duyuru botu
 
+> **Kurulum (Plesk + chroot, gömülü Node):** [`OKU-BENI-KURULUM.md`](OKU-BENI-KURULUM.md)
+> **Devir notu — 12 Aralık 2026, yapılanların tamamı + sunucunun durumu:** [`DEVIR-NOTU.md`](DEVIR-NOTU.md)
+
 Yönetim > Genel Site > Duyurular'da yayına giren duyuruları ve panelden yazılan mesajları WhatsApp
 gruplarına atar. **2.0 ile bot üye sitesinden yönetilir:** numarayı Yönetim > Komuta > WhatsApp Botu
 sayfasında QR okutarak bağlarsın, grupları orada seçersin, gönderimleri orada görürsün. Sunucuda
