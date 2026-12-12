@@ -1,8 +1,5 @@
 # Bengi WhatsApp duyuru botu
 
-> **Kurulum (Plesk + chroot, gömülü Node):** [`OKU-BENI-KURULUM.md`](OKU-BENI-KURULUM.md)
-> **Devir notu — 12 Aralık 2026, yapılanların tamamı + sunucunun durumu:** [`DEVIR-NOTU.md`](DEVIR-NOTU.md)
-
 Yönetim > Genel Site > Duyurular'da yayına giren duyuruları ve panelden yazılan mesajları WhatsApp
 gruplarına atar. **2.0 ile bot üye sitesinden yönetilir:** numarayı Yönetim > Komuta > WhatsApp Botu
 sayfasında QR okutarak bağlarsın, grupları orada seçersin, gönderimleri orada görürsün. Sunucuda
@@ -65,6 +62,22 @@ Site modunda çalışan komutlar:
 
 Diğer modüller WhatsApp'a bu kuyruktan yazar: sitede `wb_gruba_yaz('ekip', $metin)` çağrısı mesajı
 sıraya koyar, bot bir sonraki turda gönderir (ayrıntı sitenin `includes/whatsapp_bot.php` dosyasında).
+
+## Gruptaki komutlar (site modu)
+
+Bot, turunda bir süre bağlı kalıp **yalnız** şu komutlara cevap verir:
+
+| Komut | Ne yapar |
+|---|---|
+| `!anlat-bana` | Botun ne yaptığını ve Bengi'nin sitelerini (bengi.org.tr, Dergi Ütopya, üye platformu, Econova, Avalon) anlatır |
+| `!yardim` | Komut listesi |
+
+- Cevap anında değil, **en fazla bir dakika** içinde gelir (bot dakikada bir tur atıyor, turda ~35 saniye dinliyor).
+- Yalnız **grup** sohbetleri: özelden cevap yok. Yalnız `!` ile başlayan, tanımlı komutlar; normal sohbete karışmaz.
+- Aynı kişiye **5 dakikada bir** cevap, tur başına en fazla 5 cevap; botun kendi mesajları ve geçmiş mesajlar yok sayılır.
+- Metinler `komutlar.js` içinde: yeni site eklemek bir satır, yeni komut eklemek bir fonksiyon.
+- Kapatmak: `.env`'de `GRUP_KOMUTLARI=0`. Pencereyi değiştirmek: `KOMUT_PENCERE_SN` (15–45).
+- Panelde **Gönderim açık** kapalıysa bot komutlara da cevap vermez (tek anahtar).
 
 ## Eski yol: grup kimliği `.env`'de
 

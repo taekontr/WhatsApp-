@@ -233,6 +233,23 @@ kullanıcı tarafından yapıldı (çalıştığını bildirdi).**
 
 ---
 
+### 3.8 Gruptaki komutlar (v2.1.0, 12 Aralık)
+
+Bot artık turunda bir süre bağlı kalıp **iki komuta** cevap veriyor: `!yardim`, `!anlat-bana`.
+
+- Mimari aynı: dakikada bir tur. Tur süresi 60 saniyeyi aşmasın diye dinleme penceresi tur başından
+  sayılıyor (`KOMUT_PENCERE_SN`, varsayılan 35; 15–45 arası).
+- `komutlar.js` — komut metinleri + site listesi (**tek yer**: yeni site = bir satır).
+- `komut-dinleyici.js` — dinleme/cevaplama; bağımlılıkları dışarıdan aldığı için sahte soketle test
+  edilebiliyor (`test-komut.mjs`, 21 doğrulama, WhatsApp'a bağlanmadan).
+- Kurallar: yalnız grup (özelden yok), yalnız `!` + tanımlı komut, gönderen başına 5 dakikada bir,
+  tur başına en fazla 5 cevap, kendi mesajları ve geçmiş mesajlar yok sayılır.
+- `veri/komut.json`: gönderen başına son cevap zamanı (7 günden eskisi atılır).
+- Kapatma: `.env` → `GRUP_KOMUTLARI=0`. Panelde "Gönderim açık" kapalıysa komutlar da susar.
+- **Yapılmayan:** dergi sayısı yayınlanınca otomatik duyuru. Bunun için site tarafında
+  (`admin/dergi-sayi.php` yayın akışı) `wb_gruba_yaz('topluluk', ...)` kancası gerekir; şimdilik
+  duyuru yolunu kullanıyor: genel duyuru yayına girince bot kendiliğinden atıyor.
+
 ## 4. Eser'in bilgisayarındaki dosyalar
 
 | Yol | Ne |

@@ -20,6 +20,10 @@
  *   node --env-file=.env bot.js tektur    tek tur: yeni duyuru yoksa WhatsApp'a hiç bağlanmadan çıkar,
  *                                          varsa bağlanır, gönderir, çıkar (Plesk zamanlanmış görevi için)
  *
+ * Gruptaki komutlar (site modunda, GRUP_KOMUTLARI=0 değilse): `!yardim`, `!anlat-bana`.
+ * Turda bir süre bağlı kalıp yalnız bu komutlara cevap verir; serbest sohbete karışmaz.
+ * Metinler komutlar.js içinde.
+ *
  * Çıkış kodu 2: insan gerekiyor (ayar eksik, oturum kapandı, başka kopya açık); systemd
  * bu kodla yeniden başlatmaz (RestartPreventExitStatus=2), yoksa boşuna döner durur.
  *
@@ -31,6 +35,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
+import { komutlariDinle } from './komut-dinleyici.js';
 
 /* Kütüphaneler ilk gerektiğinde yüklenir: yeni bir şey yokken tur bir saniyede biter (dakikada bir çalışabilsin) */
 let K = null;
@@ -63,6 +68,9 @@ const AYAR = {
     eslestirmeNumarasi: (env.ESLESTIRME_NUMARASI || '').replace(/\D/g, ''),
     siteApi: (env.SITE_API || 'https://uye.bengi.org.tr/api/whatsapp/bot.php').trim(),
     siteAnahtari: (env.SITE_ANAHTARI || '').trim(),
+    grupKomutlari: env.GRUP_KOMUTLARI !== '0',
+    komutPencereSn: Math.min(45, Math.max(15, Number(env.KOMUT_PENCERE_SN || 35))),
+    komutBeklemeDk: Math.max(1, Number(env.KOMUT_BEKLEME_DK || 5)),
 };
 const SITE_MODU = AYAR.siteAnahtari !== '';
 const OTURUM = join(AYAR.veriKlasoru, 'oturum');
@@ -499,17 +507,27 @@ async function siteTuru() {
     }
 
     const gonderimler = Array.isArray(cevap.gonderimler) ? cevap.gonderimler : [];
-    if (!cevap.gruplari_yenile && !gonderimler.length) return 0; // yapacak iş yok: WhatsApp'a hiç bağlanma
+    const komutAcik = AYAR.grupKomutlari && cevap.acik !== false; // panelde gönderim kapalıysa cevap da yok
+    if (!cevap.gruplari_yenile && !gonderimler.length && !komutAcik) return 0; // yapacak iş yok: WhatsApp'a hiç bağlanma
 
-    yaz(`WhatsApp'a bağlanılıyor (${gonderimler.length} mesaj${cevap.gruplari_yenile ? ', grup listesi' : ''}).`);
+    /* Komut penceresi tur başından sayılır: gönderim uzarsa dinleme kısalır, tur 60 saniyeyi aşmaz. */
+    const dinlemeSonu = Date.now() + AYAR.komutPencereSn * 1000;
+
+    yaz(`WhatsApp'a bağlanılıyor (${gonderimler.length} mesaj${cevap.gruplari_yenile ? ', grup listesi' : ''}${komutAcik ? ', komutlar dinlenecek' : ''}).`);
     return await new Promise((bitti) => {
         const ac = () => baglan({
             hazirOlunca: async (sock) => {
                 let kod = 0;
                 try {
                     if (cevap.gruplari_yenile) await gruplariBildir(sock);
-                    await siteGonder(sock, gonderimler, cevap.gorsel !== false);
-                    await bekle(2500); // son mesaj yola çıksın
+                    if (gonderimler.length) await siteGonder(sock, gonderimler, cevap.gorsel !== false);
+                    if (komutAcik) {
+                        await komutlariDinle({
+                            sock, sonZaman: dinlemeSonu, bekle, yaz, kutuphane,
+                            veriKlasoru: AYAR.veriKlasoru, beklemeDk: AYAR.komutBeklemeDk,
+                        });
+                    }
+                    else await bekle(2500); // son mesaj yola çıksın
                 } catch (h) {
                     await siteyeHata(`Tur yarıda kaldı: ${h.message}`);
                     kod = 1;
