@@ -72,7 +72,13 @@ const AYAR = {
     /* Komutlar için her dakika bağlanmıyoruz: en fazla bu aralıkta bir kısa pencere açılır. */
     komutAraligiDk: Math.max(1, Number(env.KOMUT_ARALIGI_DK || 5)),
     komutPencereSn: Math.min(45, Math.max(15, Number(env.KOMUT_PENCERE_SN || 25))),
-    komutBeklemeDk: Math.max(1, Number(env.KOMUT_BEKLEME_DK || 5)),
+    komutBeklemeSn: (() => {
+        /* Yeni ayar saniye (varsayılan 10). Eski KOMUT_BEKLEME_DK doluysa o da saygı görür. */
+        const sn = env.KOMUT_BEKLEME_SN;
+        if (sn !== undefined && String(sn).trim() !== '') return Math.max(0, Number(sn) || 0);
+        if (env.KOMUT_BEKLEME_DK) return Math.max(0, Math.round(Number(env.KOMUT_BEKLEME_DK) * 60) || 0);
+        return 10;
+    })(),
     komutDebug: env.KOMUT_DEBUG === '1',
     /* Slash komutları (site defteri) yalnız bu grupta çalışır. Boşsa kapalıdır (güvenli varsayılan). */
     ekipGrup: (env.EKIP_GRUP_JID || '').trim(),
@@ -592,7 +598,7 @@ async function siteTuru() {
                     if (dinlenecek) {
                         await komutlariDinle({
                             sock, sonZaman: dinlemeSonu, bekle, yaz, kutuphane,
-                            veriKlasoru: AYAR.veriKlasoru, beklemeDk: AYAR.komutBeklemeDk,
+                            veriKlasoru: AYAR.veriKlasoru, beklemeSn: AYAR.komutBeklemeSn,
                             debug: AYAR.komutDebug,
                             tampon: kanca ? kanca.olaylar : [],
                             birak: kanca ? kanca.birak : null,

@@ -9,7 +9,9 @@
   Boşsa slash komutları kapalıdır; yalnız yerel komutlar çalışır (güvenli varsayılan).
 - Yalnız **ekip grubunda** çalışır; başka grupta siteye hiç sorulmaz. Beyaz liste site tarafında:
   yazma/yıkıcı hiçbir işlem yok; yalnız sayı ve liste cevabı döner.
-- Aynı kişiye `KOMUT_BEKLEME_DK` (varsayılan 5 dk) ve tur başına `enFazlaCevap` sınırı aynen uygulanır.
+- Aynı kişi **ard arda** komut yazarsa `KOMUT_BEKLEME_SN` (varsayılan **10 sn**) susulur; 10 sn sonra yeni
+  komutuna yine cevap verilir (eski `KOMUT_BEKLEME_DK` artık yalnız geriye uyum için okunur). Tur başına
+  `enFazlaCevap` sınırı aynen uygulanır.
 
 # Devir notu — 11–12 Aralık 2026
 

@@ -13,7 +13,8 @@
  *   - Aynı mesaj kimliği ikinci kez işlenmez (yeniden bağlanınca geçmiş tekrar geliyor).
  *
  * Diğer kurallar: yalnız grup (özelden yok), yalnız `!` + tanımlı komut, gönderen başına
- * `beklemeDk`da bir cevap, tur başına en fazla `enFazlaCevap`.
+ * ard arda gelen komutlarda `beklemeSn` (varsayılan 10 sn) susma, tur başına en fazla `enFazlaCevap`.
+ * Amaç: aynı kişi art arda 5 komut yazınca 5 cevap yağmasın; ama dakikalarca da susulmasın.
  */
 import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -89,7 +90,8 @@ export function dinlemeZamani(sonSn, aralikDk, simdiSn = Math.floor(Date.now() /
  * @param {Function} p.yaz             Günlük yazıcı
  * @param {Function} p.kutuphane       async () => ({ areJidsSameUser })
  * @param {string}   p.veriKlasoru     komut.json'un duracağı klasör
- * @param {number}  [p.beklemeDk=5]    Gönderen başına bekleme (dakika)
+ * @param {number}  [p.beklemeSn=10]   Gönderen başına ard arda komutlarda susma (saniye; 0 = kapalı)
+ * @param {number}  [p.beklemeDk]      Eski ayar (dakika). Verilirse beklemeSn yerine kullanılır.
  * @param {number}  [p.enFazlaCevap=5] Tur başına en fazla cevap
  * @param {Array}   [p.tampon]         Bağlanırken biriken messages.upsert olayları
  * @param {Function}[p.birak]          Erken kancayı bırakan fonksiyon (tampon için)
@@ -97,8 +99,10 @@ export function dinlemeZamani(sonSn, aralikDk, simdiSn = Math.floor(Date.now() /
  */
 export async function komutlariDinle({
     sock, sonZaman, bekle, yaz, kutuphane, veriKlasoru,
-    beklemeDk = 5, enFazlaCevap = 5, debug = false, tampon = [], birak = null, siteKomut = null,
+    beklemeSn = 10, beklemeDk = null, enFazlaCevap = 5, debug = false, tampon = [], birak = null, siteKomut = null,
 }) {
+    /* Eski ayar (dakika) verilmişse o geçerli; yoksa saniye cinsinden susma süresi. */
+    const susmaSn = Math.max(0, Math.round(beklemeDk != null ? Number(beklemeDk) * 60 : Number(beklemeSn) || 0));
     const { areJidsSameUser } = await kutuphane();
     const benler = [sock.user?.id, sock.user?.lid].filter(Boolean);
     const benMiyim = (jid) => benler.some((b) => areJidsSameUser(jid, b));
@@ -145,7 +149,7 @@ export async function komutlariDinle({
         const ad = komutCoz(metin);
         if (!ad && !siteMi) return atla('tanınan komut değil');
 
-        if (simdiSn - (durum.cevaplar[gonderen] || 0) < beklemeDk * 60) { atlanan++; return atla('bekleme süresi'); }
+        if (susmaSn > 0 && simdiSn - (durum.cevaplar[gonderen] || 0) < susmaSn) { atlanan++; return atla(`ard arda (${susmaSn} sn)`); }
         if (cevap >= enFazlaCevap) { atlanan++; return atla('tur sınırı'); }
 
         /* Yerel komut (!yardim) önce; yoksa slash komutu site defterine sorulur (/teslimler). */
