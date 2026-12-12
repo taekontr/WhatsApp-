@@ -272,7 +272,8 @@ Bot artık turunda bir süre bağlı kalıp **iki komuta** cevap veriyor: `!yard
 
 Sunucuda git/curl/tar yok. Bu yüzden `guncelle.mjs` GitHub API'sinden indirir:
 
-- `guncelle.env`: `GITHUB_JETON` (salt-okunur fine-grained token), `GITHUB_DEPO`, `GITHUB_DAL`
+- Depo **public** (12 Aralık 2026): jeton gerekmiyor. `guncelle.env` yalnız `GITHUB_DEPO` + `GITHUB_DAL`.
+  (Tekrar özel yapılırsa salt-okunur `GITHUB_JETON` şart; jetonsuz sınır saatte 60 istek.)
 - `guncelle.sh`: chroot uyumlu sarmalayıcı (kutuphane + node ile `guncelle.mjs`)
 - Plesk görevi: `/bin/bash /WhatsApp-/guncelle.sh`, `20 * * * *`
 - Dosya listesi sabit (`DOSYALAR`); `.env`, `veri/`, `node/`, `node_modules/`, `kutuphane/` asla dokunulmaz

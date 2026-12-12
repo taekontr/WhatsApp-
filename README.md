@@ -97,22 +97,23 @@ Sunucuda `git`, `curl`, `tar` yok (Plesk görev kabuğu chroot). Bu yüzden bot 
 **GitHub API'siyle** günceller: `guncelle.mjs` dalın son commit'ini sorar, değişen dosyaları
 indirir, yazar ve sözdizimini denetler.
 
+**Depo herkese açık (public)** — bu yüzden **jeton gerekmiyor**.
+
 **Bir kez yapılacaklar**
 
-1. GitHub → Settings → Developer settings → **Fine-grained tokens** → yeni jeton
-   - Repository access: yalnız `taekontr/WhatsApp-`
-   - Permissions → Contents: **Read-only**
-2. Sunucuda `WhatsApp-/guncelle.env` dosyasını oluştur (izin `600`):
+1. Sunucuda `WhatsApp-/guncelle.env` dosyasını oluştur (izin `600`):
    ```
-   GITHUB_JETON=github_pat_...
    GITHUB_DEPO=taekontr/WhatsApp-
    GITHUB_DAL=main
    ```
-3. Plesk → Zamanlanmış Görevler → Görev Ekle:
+2. Plesk → Zamanlanmış Görevler → Görev Ekle:
    - Tür: **Bir komutu çalıştır**
    - Komut: `/bin/bash /WhatsApp-/guncelle.sh`
    - Zamanlama: Cron stili → `20 * * * *` (saat başı, dakika 20)
    - Uyarı: Bilgilendirme
+
+> Jetonsuz GitHub sınırı **saatte 60 istek**. Saatlik görev = 1 istek → bol bol yeter.
+> Depoyu tekrar özel yaparsan `guncelle.env`'ye `GITHUB_JETON=` satırı eklemen gerekir.
 
 **Ne yapar / neye dokunmaz**
 
