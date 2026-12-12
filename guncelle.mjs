@@ -22,7 +22,7 @@
 import { readFile, writeFile, rename, mkdir, rm, chmod } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const KOK = fileURLToPath(new URL('.', import.meta.url));
@@ -119,6 +119,27 @@ async function dosyaYaz(yol, icerik, mod) {
  * dosyayı CommonJS sayıp BASİT SÖZDİZİMİ HATALARINI GÖRMEZDEN GELEBİLİYOR. Bu yüzden
  * içeriği stdin'den `--input-type=module` ile veriyoruz.
  */
+/**
+ * Node'u hangi komutla çalıştıracağımızı kur.
+ *
+ * ASIL TUZAK: chroot'ta node/bin/node TEK BAŞINA açılmıyor
+ * ("error while loading shared libraries: libdl.so.2") — kendi yükleyicisiyle
+ * (kutuphane/ld-linux-x86-64.so.2) çağrılması gerekiyor; basla.sh de öyle yapıyor.
+ * Bu yüzden alt süreçleri de yükleyici üzerinden başlatıyoruz.
+ */
+export function komutKur(node, loader, kutuphane, ekArgs = []) {
+    if (loader && kutuphane && existsSync(loader) && existsSync(node)) {
+        return { komut: loader, args: ['--library-path', kutuphane, node, ...ekArgs] };
+    }
+    return { komut: node, args: ekArgs };
+}
+
+/** Bu kurulumdaki gerçek komut. */
+function nodeKomutu(ekArgs) {
+    const k = join(KOK, 'kutuphane');
+    return komutKur(nodeYolu(), join(k, 'ld-linux-x86-64.so.2'), k, ekArgs);
+}
+
 function jsDenetle(yol) {
     let icerik;
     try {
@@ -126,7 +147,8 @@ function jsDenetle(yol) {
     } catch (h) {
         return `dosya okunamadı: ${h.message}`;
     }
-    const r = spawnSync(nodeYolu(), ['--check', '--input-type=module'], { cwd: KOK, input: icerik, encoding: 'utf8' });
+    const { komut, args } = nodeKomutu(['--check', '--input-type=module']);
+    const r = spawnSync(komut, args, { cwd: KOK, input: icerik, encoding: 'utf8' });
     return r.status === 0 ? null : (r.stderr || r.stdout || 'sözdizimi hatası').split('\n').slice(0, 3).join(' ');
 }
 
@@ -139,7 +161,8 @@ async function npmKur() {
     if (existsSync(yedek)) await rm(yedek, { recursive: true, force: true });
     if (existsSync(nm)) await rename(nm, yedek);
 
-    const r = spawnSync(nodeYolu(), [npmCli, 'ci', '--omit=dev'], {
+    const { komut, args } = nodeKomutu([npmCli, 'ci', '--omit=dev']);
+    const r = spawnSync(komut, args, {
         cwd: KOK,
         encoding: 'utf8',
         env: { ...process.env, PATH: join(KOK, 'node', 'bin') + ':' + (process.env.PATH || '') },
@@ -241,9 +264,13 @@ async function main() {
     return 0;
 }
 
-try {
-    process.exitCode = await main();
-} catch (h) {
-    yaz('HATA:', h.message || h);
-    process.exitCode = 1;
+/* Yalnız doğrudan çalıştırılınca main(); testler import edebilsin. */
+const dogrudan = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (dogrudan) {
+    try {
+        process.exitCode = await main();
+    } catch (h) {
+        yaz('HATA:', h.message || h);
+        process.exitCode = 1;
+    }
 }

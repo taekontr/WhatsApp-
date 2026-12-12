@@ -154,5 +154,26 @@ function calistir(kok, ek = {}) {
     await rm(kok, { recursive: true, force: true });
 }
 
+/* 6. komutKur: kutuphane varsa alt süreçler YÜKLEYİCİ ile başlatılır (chroot şartı) */
+{
+    const { komutKur } = await import('./guncelle.mjs');
+    const k = await mkdtemp(join(tmpdir(), 'bengi-komutkur-'));
+    const bin = join(k, 'node');
+    const loader = join(k, 'ld-linux-x86-64.so.2');
+    await writeFile(bin, 'x');
+    await writeFile(loader, 'x');
+    const kt = k;
+
+    const kutuphaneVar = komutKur(bin, loader, kt, ['--check']);
+    d(kutuphaneVar.komut, loader, 'yükleyici kullanıldı');
+    d(kutuphaneVar.args, ['--library-path', kt, bin, '--check'], 'yükleyici argümanları');
+
+    const kutuphaneYok = komutKur(bin, join(k, 'yok.so'), kt, ['--check']);
+    d(kutuphaneYok.komut, bin, 'yükleyici yoksa doğrudan node');
+    d(kutuphaneYok.args, ['--check'], 'doğrudan node argümanları');
+
+    await rm(k, { recursive: true, force: true });
+}
+
 sunucu.close();
 console.log(`${gecen} test geçti`);
