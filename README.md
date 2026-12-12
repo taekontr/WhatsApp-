@@ -86,6 +86,41 @@ Bot, turunda bir süre bağlı kalıp **yalnız** şu komutlara cevap verir:
 iş olan turlar zaten bağlı olduğu için ek maliyet yok. Bağlantı sayısı düştükçe hem hosting yükü
 hem numaranın "sürekli yeniden bağlanan istemci" görünmesi azalır.
 
+## GitHub'dan otomatik güncelleme
+
+Sunucuda `git`, `curl`, `tar` yok (Plesk görev kabuğu chroot). Bu yüzden bot kendini
+**GitHub API'siyle** günceller: `guncelle.mjs` dalın son commit'ini sorar, değişen dosyaları
+indirir, yazar ve sözdizimini denetler.
+
+**Bir kez yapılacaklar**
+
+1. GitHub → Settings → Developer settings → **Fine-grained tokens** → yeni jeton
+   - Repository access: yalnız `taekontr/WhatsApp-`
+   - Permissions → Contents: **Read-only**
+2. Sunucuda `WhatsApp-/guncelle.env` dosyasını oluştur (izin `600`):
+   ```
+   GITHUB_JETON=github_pat_...
+   GITHUB_DEPO=taekontr/WhatsApp-
+   GITHUB_DAL=main
+   ```
+3. Plesk → Zamanlanmış Görevler → Görev Ekle:
+   - Tür: **Bir komutu çalıştır**
+   - Komut: `/bin/bash /WhatsApp-/guncelle.sh`
+   - Zamanlama: Cron stili → `20 * * * *` (saat başı, dakika 20)
+   - Uyarı: Bilgilendirme
+
+**Ne yapar / neye dokunmaz**
+
+- Güncellenenler: `bot.js`, `komutlar.js`, `komut-dinleyici.js`, `package*.json`, `basla.sh`,
+  `guncelle.sh`, `guncelle.mjs`, `README.md`, `DEVIR-NOTU.md`, `.env.ornek`…
+- **Asla dokunmaz:** `.env`, `guncelle.env`, `veri/`, `node/`, `node_modules/`, `kutuphane/`
+- Yazdığı JS dosyalarını `node --check` ile denetler; bozuksa **hepsini eski hâline döndürür**
+- `package-lock.json` değiştiyse gömülü npm ile `npm ci` çalıştırır; başarısız olursa
+  `node_modules`'ü geri koyar
+- Günlük: `veri/guncelle.log`. "Güncel (abc1234)" dışında bir şey yazmıyorsa sorun yok.
+
+İlk kurulumdaki büyük zip (Node + kütüphaneler) yine elle yüklenir; sonrasında her şey GitHub'dan gelir.
+
 ## Eski yol: grup kimliği `.env`'de
 
 `SITE_ANAHTARI` boşsa bot eski gibi çalışır: herkese açık duyuru listesine bakar, `WHATSAPP_GRUP`'a atar.

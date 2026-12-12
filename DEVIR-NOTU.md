@@ -259,6 +259,18 @@ Bot artık turunda bir süre bağlı kalıp **iki komuta** cevap veriyor: `!yard
   (`admin/dergi-sayi.php` yayın akışı) `wb_gruba_yaz('topluluk', ...)` kancası gerekir; şimdilik
   duyuru yolunu kullanıyor: genel duyuru yayına girince bot kendiliğinden atıyor.
 
+### 3.9 GitHub'dan otomatik güncelleme (v2.3.0)
+
+Sunucuda git/curl/tar yok. Bu yüzden `guncelle.mjs` GitHub API'sinden indirir:
+
+- `guncelle.env`: `GITHUB_JETON` (salt-okunur fine-grained token), `GITHUB_DEPO`, `GITHUB_DAL`
+- `guncelle.sh`: chroot uyumlu sarmalayıcı (kutuphane + node ile `guncelle.mjs`)
+- Plesk görevi: `/bin/bash /WhatsApp-/guncelle.sh`, `20 * * * *`
+- Dosya listesi sabit (`DOSYALAR`); `.env`, `veri/`, `node/`, `node_modules/`, `kutuphane/` asla dokunulmaz
+- Bozuk JS yazarsa hepsini geri alır; `package-lock.json` değişirse `npm ci` + geri alma
+- Durum: `.guncelle.json` (son commit), günlük: `veri/guncelle.log`
+- Test: `test-guncelle.mjs` — sahte GitHub sunucusu, 18 doğrulama
+
 ## 4. Eser'in bilgisayarındaki dosyalar
 
 | Yol | Ne |

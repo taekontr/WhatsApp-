@@ -7,3 +7,5 @@ veri/
 *.zip
 kutuphane/
 node/
+guncelle.env
+.guncelle.json

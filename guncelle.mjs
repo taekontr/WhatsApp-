@@ -1,0 +1,221 @@
+#!/usr/bin/env node
+/**
+ * guncelle.mjs — botu GitHub'dan günceller. Bağımlılık yok, chroot'ta çalışır.
+ *
+ * Neden ayrı betik: sunucuda git/curl/tar yok (Plesk görev kabuğu chroot). Ama Node var;
+ * GitHub API'sinden dosyaları base64 olarak indirip yerine yazıyoruz.
+ *
+ * Ne yapar:
+ *   1. GitHub'da dalın son commit'ini sorar; en son güncellediğimiz commit ile aynıysa çıkar.
+ *   2. Depodaki izinli dosyaları (bot.js, komutlar.js, …) indirir, atomik yazar.
+ *   3. Yazdığı JS dosyalarını `node --check` ile denetler; bozuksa ESKİ hâllerine döndürür.
+ *   4. package-lock.json değiştiyse gömülü npm ile `npm ci --omit=dev` çalıştırır,
+ *      başarısız olursa node_modules'ü eski hâline döndürür.
+ *
+ * Asla dokunmaz: .env, guncelle.env, veri/, node/, node_modules/, kutuphane/
+ *
+ * Ayarlar: guncelle.env (veya ortam değişkeni)
+ *   GITHUB_JETON=github_pat_...      (özel depo için gerekli; salt-okunur yeter)
+ *   GITHUB_DEPO=taekontr/WhatsApp-
+ *   GITHUB_DAL=main
+ */
+import { readFile, writeFile, rename, mkdir, rm, chmod } from 'node:fs/promises';
+import { existsSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const KOK = fileURLToPath(new URL('.', import.meta.url));
+const DURUM = join(KOK, '.guncelle.json');
+const ENV_DOSYASI = join(KOK, 'guncelle.env');
+
+/** Güncellenebilecek dosyalar. Bu listede olmayan hiçbir şeye dokunulmaz. */
+const DOSYALAR = [
+    'bot.js', 'komutlar.js', 'komut-dinleyici.js',
+    'package.json', 'package-lock.json',
+    'basla.sh', 'calistir.sh', 'guncelle.sh', 'guncelle.mjs', 'kutuphane-hazirla.sh',
+    'test-komut.mjs', 'test-guncelle.mjs',
+    'README.md', 'OKU-BENI-KURULUM.md', 'DEVIR-NOTU.md', '.env.ornek',
+];
+const JS_DOSYALARI = ['bot.js', 'komutlar.js', 'komut-dinleyici.js', 'guncelle.mjs'];
+const CALISTIRILABILIR = ['basla.sh', 'calistir.sh', 'guncelle.sh', 'kutuphane-hazirla.sh'];
+
+const yaz = (...a) => console.log(new Date().toISOString().replace('T', ' ').slice(0, 19), ...a);
+
+function envOku(metin) {
+    const d = {};
+    for (const satir of metin.split('\n')) {
+        const m = satir.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)$/);
+        if (m) d[m[1]] = m[2].trim().replace(/^["']|["']$/g, '');
+    }
+    return d;
+}
+
+async function ayarlar() {
+    let dosya = {};
+    if (existsSync(ENV_DOSYASI)) dosya = envOku(await readFile(ENV_DOSYASI, 'utf8'));
+    const ortam = {};
+    for (const k of ['GITHUB_JETON', 'GITHUB_DEPO', 'GITHUB_DAL', 'GITHUB_API']) {
+        if (process.env[k]) ortam[k] = process.env[k];
+    }
+    const e = { ...dosya, ...ortam };
+    return {
+        jeton: (e.GITHUB_JETON || '').trim(),
+        depo: (e.GITHUB_DEPO || 'taekontr/WhatsApp-').trim(),
+        dal: (e.GITHUB_DAL || 'main').trim(),
+        api: (e.GITHUB_API || 'https://api.github.com').replace(/\/+$/, ''),
+    };
+}
+
+function basliklar(a) {
+    const h = { Accept: 'application/vnd.github+json', 'User-Agent': 'BengiBotGuncelle/1.0' };
+    if (a.jeton) h.Authorization = `Bearer ${a.jeton}`;
+    return h;
+}
+
+async function istek(a, yol) {
+    const yanit = await fetch(`${a.api}${yol}`, { headers: basliklar(a), signal: AbortSignal.timeout(25000) });
+    if (yanit.status === 404) {
+        const h = new Error('404: depo ya da dosya bulunamadı' + (a.jeton ? '' : ' (özel depo için guncelle.env içine GITHUB_JETON yaz)'));
+        h.kod = 404;
+        throw h;
+    }
+    if (yanit.status === 403 || yanit.status === 429) {
+        throw new Error(`${yanit.status}: GitHub istek sınırı ya da yetki sorunu (jetonun repo okuma izni var mı?)`);
+    }
+    if (!yanit.ok) throw new Error(`GitHub ${yanit.status} döndü`);
+    return yanit;
+}
+
+/** Dosyayı atomik yaz: önce .yeni, sonra rename. */
+async function dosyaYaz(yol, icerik, mod) {
+    const gecici = yol + '.yeni';
+    await writeFile(gecici, icerik, mod ? { mode: mod } : undefined);
+    await rename(gecici, yol);
+    if (mod) await chmod(yol, mod).catch(() => {});
+}
+
+/**
+ * Dosyayı ESM olarak denetle.
+ *
+ * `node --check <dosya>` tuzağı: en yakın package.json'da "type": "module" yoksa
+ * dosyayı CommonJS sayıp BASİT SÖZDİZİMİ HATALARINI GÖRMEZDEN GELEBİLİYOR. Bu yüzden
+ * içeriği stdin'den `--input-type=module` ile veriyoruz.
+ */
+function jsDenetle(yol) {
+    let icerik;
+    try {
+        icerik = readFileSync(yol);
+    } catch (h) {
+        return `dosya okunamadı: ${h.message}`;
+    }
+    const r = spawnSync(process.execPath, ['--check', '--input-type=module'], { cwd: KOK, input: icerik, encoding: 'utf8' });
+    return r.status === 0 ? null : (r.stderr || r.stdout || 'sözdizimi hatası').split('\n').slice(0, 3).join(' ');
+}
+
+async function npmKur() {
+    const npmCli = join(KOK, 'node', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js');
+    if (!existsSync(npmCli)) return 'gömülü npm yok, bağımlılıklar elle kurulmalı';
+
+    const nm = join(KOK, 'node_modules');
+    const yedek = join(KOK, 'node_modules.eski');
+    if (existsSync(yedek)) await rm(yedek, { recursive: true, force: true });
+    if (existsSync(nm)) await rename(nm, yedek);
+
+    const r = spawnSync(process.execPath, [npmCli, 'ci', '--omit=dev'], {
+        cwd: KOK,
+        encoding: 'utf8',
+        env: { ...process.env, PATH: join(KOK, 'node', 'bin') + ':' + (process.env.PATH || '') },
+    });
+
+    if (r.status === 0) {
+        if (existsSync(yedek)) await rm(yedek, { recursive: true, force: true });
+        return null;
+    }
+    // geri al
+    if (existsSync(nm)) await rm(nm, { recursive: true, force: true });
+    if (existsSync(yedek)) await rename(yedek, nm);
+    return (r.stderr || r.stdout || 'npm ci başarısız').split('\n').slice(-3).join(' ');
+}
+
+async function main() {
+    const a = await ayarlar();
+    let durum = {};
+    try { durum = JSON.parse(await readFile(DURUM, 'utf8')); } catch { /* ilk çalıştırma */ }
+
+    const commit = await (await istek(a, `/repos/${a.depo}/commits/${encodeURIComponent(a.dal)}`)).json();
+    const sha = String(commit?.sha || '');
+    if (!sha) throw new Error('commit bilgisi okunamadı');
+
+    if (durum.sha === sha) {
+        yaz(`Güncel (${sha.slice(0, 7)}), yapılacak yok.`);
+        return 0;
+    }
+    yaz(`Yeni sürüm: ${sha.slice(0, 7)} — ${String(commit?.commit?.message || '').split('\n')[0].slice(0, 80)}`);
+
+    /* 1) İndir (hepsi bellekte: toplam birkaç yüz KB) */
+    const yeni = {};
+    const atlanan = [];
+    for (const ad of DOSYALAR) {
+        try {
+            const c = await (await istek(a, `/repos/${a.depo}/contents/${encodeURIComponent(ad)}?ref=${sha}`)).json();
+            if (c.type !== 'file' || typeof c.content !== 'string') { atlanan.push(ad); continue; }
+            yeni[ad] = Buffer.from(c.content, 'base64');
+        } catch (h) {
+            if (h.kod === 404) { atlanan.push(ad); continue; } // depoda yok: sorun değil
+            throw h;
+        }
+    }
+    if (!yeni['bot.js']) throw new Error('bot.js indirilemedi, güncelleme yapılmadı');
+    if (atlanan.length) yaz(`Depoda olmayan dosyalar atlandı: ${atlanan.join(', ')}`);
+
+    /* 2) Eskileri sakla, yaz */
+    const eski = {};
+    for (const ad of Object.keys(yeni)) {
+        const yol = join(KOK, ad);
+        eski[ad] = existsSync(yol) ? await readFile(yol) : null;
+    }
+
+    for (const [ad, icerik] of Object.entries(yeni)) {
+        const mod = CALISTIRILABILIR.includes(ad) ? 0o755 : undefined;
+        await dosyaYaz(join(KOK, ad), icerik, mod);
+    }
+
+    /* 3) Sözdizimi denetimi: bozuksa geri al */
+    for (const ad of JS_DOSYALARI) {
+        if (!yeni[ad]) continue;
+        const hata = jsDenetle(join(KOK, ad));
+        if (hata) {
+            for (const [geri, icerik] of Object.entries(eski)) {
+                if (icerik) await dosyaYaz(join(KOK, geri), icerik, CALISTIRILABILIR.includes(geri) ? 0o755 : undefined);
+            }
+            yaz(`HATA: ${ad} sözdizimi bozuk, dosyalar geri alındı → ${hata}`);
+            return 1;
+        }
+    }
+
+    /* 4) Bağımlılıklar değişti mi */
+    const lockDegisti = yeni['package-lock.json'] &&
+        (!eski['package-lock.json'] || !yeni['package-lock.json'].equals(eski['package-lock.json']));
+    if (lockDegisti) {
+        yaz('package-lock.json değişti, bağımlılıklar kuruluyor…');
+        const hata = await npmKur();
+        if (hata) yaz(`UYARI: npm ci başarısız (${hata}) — node_modules eski hâline döndürüldü.`);
+        else yaz('Bağımlılıklar kuruldu.');
+    }
+
+    /* 5) DURUM */
+    await writeFile(DURUM, JSON.stringify({ sha, zaman: new Date().toISOString(), depo: a.depo, dal: a.dal }, null, 2));
+
+    let surum = '?';
+    try { surum = JSON.parse(yeni['package.json']?.toString('utf8') || '{}').version || '?'; } catch { /* yok */ }
+    yaz(`Güncellendi → v${surum} (${sha.slice(0, 7)}). Bir sonraki turda yeni kod çalışır.`);
+    return 0;
+}
+
+try {
+    process.exitCode = await main();
+} catch (h) {
+    yaz('HATA:', h.message || h);
+    process.exitCode = 1;
+}
