@@ -1,3 +1,16 @@
+## Slash komutları (site defteri)
+
+`!yardim` gibi yerel komutlar aynen çalışır. Ayrıca **slash** komutları (`/teslimler`, `/geciken`,
+`/yazilar`, `/kuyruk`, `/yardim`) site defterine sorulur:
+
+- Site tarafı: `uye.bengi.org.tr/admin/whatsapp-komut.php` (komutları ekle/kapat) ve
+  `POST /api/whatsapp/komut.php` (X-Bengi-Bot-Anahtar).
+- Bot tarafı: `.env` içine **`EKIP_GRUP_JID`** yaz (ekip grubunun `1203…@g.us` kimliği).
+  Boşsa slash komutları kapalıdır; yalnız yerel komutlar çalışır (güvenli varsayılan).
+- Yalnız **ekip grubunda** çalışır; başka grupta siteye hiç sorulmaz. Beyaz liste site tarafında:
+  yazma/yıkıcı hiçbir işlem yok; yalnız sayı ve liste cevabı döner.
+- Aynı kişiye `KOMUT_BEKLEME_DK` (varsayılan 5 dk) ve tur başına `enFazlaCevap` sınırı aynen uygulanır.
+
 # Devir notu — 11–12 Aralık 2026
 
 > **Claude: önce bunu oku.** Bu dosya, 11–12 Aralık 2026'da yapılan işin tamamını,

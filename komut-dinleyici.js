@@ -97,7 +97,7 @@ export function dinlemeZamani(sonSn, aralikDk, simdiSn = Math.floor(Date.now() /
  */
 export async function komutlariDinle({
     sock, sonZaman, bekle, yaz, kutuphane, veriKlasoru,
-    beklemeDk = 5, enFazlaCevap = 5, debug = false, tampon = [], birak = null,
+    beklemeDk = 5, enFazlaCevap = 5, debug = false, tampon = [], birak = null, siteKomut = null,
 }) {
     const { areJidsSameUser } = await kutuphane();
     const benler = [sock.user?.id, sock.user?.lid].filter(Boolean);
@@ -141,23 +141,33 @@ export async function komutlariDinle({
         if (!gonderen) return atla('gönderen yok');
         if (benMiyim(gonderen)) return atla('kendi numaramız');
 
+        const siteMi = typeof siteKomut === 'function' && metin.trim().startsWith('/');
         const ad = komutCoz(metin);
-        if (!ad) return atla('tanınan komut değil');
+        if (!ad && !siteMi) return atla('tanınan komut değil');
 
         if (simdiSn - (durum.cevaplar[gonderen] || 0) < beklemeDk * 60) { atlanan++; return atla('bekleme süresi'); }
         if (cevap >= enFazlaCevap) { atlanan++; return atla('tur sınırı'); }
 
-        const cevapMetni = komutMetni(ad);
-        if (!cevapMetni) return;
+        /* Yerel komut (!yardim) önce; yoksa slash komutu site defterine sorulur (/teslimler). */
+        let cevapMetni = ad ? komutMetni(ad) : '';
+        if (!cevapMetni && siteMi) {
+            try {
+                cevapMetni = (await siteKomut(metin.trim(), jid)) || '';
+            } catch (h) {
+                yaz('Site komutu sorulamadı:', h.message);
+                cevapMetni = '';
+            }
+        }
+        if (!cevapMetni) { atlanan++; return atla('cevap yok'); }
 
         cevap++;
         durum.cevaplar[gonderen] = simdiSn;
         degisti = true;
         try {
             await sock.sendMessage(jid, { text: cevapMetni }, { quoted: m });
-            yaz(`Komut cevaplandı: !${ad}`);
+            yaz(`Komut cevaplandı: ${ad ? '!' + ad : 'site/' + metin.trim().split(/\s+/)[0]}`);
         } catch (h) {
-            yaz(`Komut cevabı gitmedi (!${ad}):`, h.message);
+            yaz(`Komut cevabı gitmedi (${ad || 'site'}):`, h.message);
         }
     };
 

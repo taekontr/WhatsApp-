@@ -74,7 +74,27 @@ const AYAR = {
     komutPencereSn: Math.min(45, Math.max(15, Number(env.KOMUT_PENCERE_SN || 25))),
     komutBeklemeDk: Math.max(1, Number(env.KOMUT_BEKLEME_DK || 5)),
     komutDebug: env.KOMUT_DEBUG === '1',
+    /* Slash komutları (site defteri) yalnız bu grupta çalışır. Boşsa kapalıdır (güvenli varsayılan). */
+    ekipGrup: (env.EKIP_GRUP_JID || '').trim(),
 };
+
+/** Slash komutunu siteye sorar; cevap metni döner (boşsa cevap yok). Yalnız ekip grubunda. */
+async function siteKomutSor(metin, jid) {
+    if (!SITE_MODU || !AYAR.ekipGrup || jid !== AYAR.ekipGrup) return '';
+    const url = AYAR.siteApi.replace(/bot\.php(\?.*)?$/, 'komut.php');
+    try {
+        const r = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Bengi-Bot-Anahtar': AYAR.siteAnahtari },
+            body: JSON.stringify({ metin, grup: 'ekip' }),
+        });
+        if (!r.ok) return '';
+        const j = await r.json();
+        return (j && typeof j.cevap === 'string') ? j.cevap : '';
+    } catch {
+        return '';
+    }
+}
 const SITE_MODU = AYAR.siteAnahtari !== '';
 const OTURUM = join(AYAR.veriKlasoru, 'oturum');
 const DURUM = join(AYAR.veriKlasoru, 'durum.json');
@@ -576,6 +596,7 @@ async function siteTuru() {
                             debug: AYAR.komutDebug,
                             tampon: kanca ? kanca.olaylar : [],
                             birak: kanca ? kanca.birak : null,
+                            siteKomut: siteKomutSor,
                         });
                     }
                     else await bekle(2500); // son mesaj yola çıksın
