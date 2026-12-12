@@ -59,16 +59,23 @@ const TAKMA_ADLAR = {
     komutlar: 'yardim',
 };
 
+/** Türkçe harfleri ASCII'ye indirger: `!yardım` da `!yardim` gibi çalışsın. */
+const TR_HARF = { ı: 'i', İ: 'i', ş: 's', Ş: 's', ç: 'c', Ç: 'c', ğ: 'g', Ğ: 'g', ö: 'o', Ö: 'o', ü: 'u', Ü: 'u' };
+
+function sade(metin) {
+    return String(metin).replace(/[ıİşŞçÇğĞöÖüÜ]/g, (h) => TR_HARF[h]).toLowerCase();
+}
+
 /**
- * Mesajdan komut çıkarır. `!Yardim`, `!yardim lütfen` gibi yazımlar da olur.
+ * Mesajdan komut çıkarır. `!Yardim`, `!yardım`, `!yardim lütfen` gibi yazımlar da olur.
  * Tanınmayan ya da komut olmayan mesajda null döner.
  */
 export function komutCoz(metin) {
     if (typeof metin !== 'string') return null;
     const m = metin.trim().match(/^[!/]\s*([a-zA-ZçğıöşüÇĞİÖŞÜ0-9_-]{1,30})/);
     if (!m) return null;
-    /* Düz toLowerCase: Türkçe yerel ayarda 'I' → 'ı' olur ve 'YARDIM' eşleşmezdi */
-    const ad = m[1].toLowerCase().replace(/_/g, '-');
+    /* Türkçe harfleri sadeleştir; düz toLowerCase: 'I' → 'ı' olup 'YARDIM' eşleşmesin diye */
+    const ad = sade(m[1]).replace(/_/g, '-');
     const tam = TAKMA_ADLAR[ad] || ad;
     return Object.hasOwn(KOMUTLAR, tam) ? tam : null;
 }

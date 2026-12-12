@@ -76,6 +76,9 @@ Bot, turunda bir süre bağlı kalıp **yalnız** şu komutlara cevap verir:
   `KOMUT_ARALIGI_DK`da bir (varsayılan **5 dk**) kısa bir pencere açar (`KOMUT_PENCERE_SN`, varsayılan **25 sn**).
   Bu yüzden cevap **1–5 dakika** gecikebilir. İş varsa (gönderilecek mesaj / grup listesi) bot zaten bağlıdır,
   o turda dinlemek **ek bağlantı** getirmez.
+- Bot **kapalıyken** gelen komut kaybolmaz: sohbet başına "son görülen zaman" işareti tutulur,
+  bir sonraki pencerede yakalanır (1 saatten eski mesajlara cevap yazılmaz).
+- `!yardım`, `!YARDIM`, `!Yardim` aynı sayılır (Türkçe harfler sadeleştirilir).
 - Yalnız **grup** sohbetleri: özelden cevap yok. Yalnız `!` ile başlayan, tanımlı komutlar; normal sohbete karışmaz.
 - Aynı kişiye **5 dakikada bir** cevap, tur başına en fazla 5 cevap; botun kendi mesajları ve geçmiş mesajlar yok sayılır.
 - Metinler `komutlar.js` içinde: yeni site eklemek bir satır, yeni komut eklemek bir fonksiyon.

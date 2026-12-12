@@ -2,7 +2,7 @@
  * komut-dinleyici.js testleri — WhatsApp'a bağlanmadan, sahte soketle.
  * Çalıştır: node test-komut.mjs
  */
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { komutlariDinle, dinlemeZamani } from './komut-dinleyici.js';
@@ -14,10 +14,13 @@ const d = (gercek, beklenen, ad) => {
     if (a !== b) { console.error(`HATA [${ad}]: ${a} != ${b}`); process.exitCode = 1; }
 };
 
+const JID = '120363000000000000@g.us';
+const BEN = '905000000000@s.whatsapp.net';
+
 function sahteSoket() {
     const L = new Map();
     return {
-        user: { id: '905000000000@s.whatsapp.net', lid: '111@lid' },
+        user: { id: BEN, lid: '111@lid' },
         gonderiler: [],
         ev: {
             on(ad, f) { if (!L.has(ad)) L.set(ad, []); L.get(ad).push(f); },
@@ -36,7 +39,7 @@ const sessiz = () => {};
 
 const simdi = () => Math.floor(Date.now() / 1000);
 const mesaj = (id, gonderen, metin, ek = {}) => ({
-    key: { id, remoteJid: ek.jid || '120363000000000000@g.us', fromMe: !!ek.fromMe, participant: gonderen },
+    key: { id, remoteJid: ek.jid || JID, fromMe: !!ek.fromMe, participant: gonderen },
     message: metin === null ? {} : { conversation: metin },
     messageTimestamp: ek.sn ?? simdi(),
 });
@@ -50,7 +53,7 @@ async function hazirOl(soket) {
     }
 }
 
-async function tur(soket, veri, pencereMs = 1500) {
+async function tur(soket, veri, pencereMs = 1200) {
     const soz = komutlariDinle({
         sock: soket, sonZaman: Date.now() + pencereMs, bekle, yaz: sessiz,
         kutuphane, veriKlasoru: veri, beklemeDk: 5,
@@ -59,10 +62,15 @@ async function tur(soket, veri, pencereMs = 1500) {
     return { soz }; // sarmalıyoruz: async fonksiyondan Promise dönerse await edilir
 }
 
-const veri = await mkdtemp(join(tmpdir(), 'bengi-komut-'));
+async function yeniVeri() {
+    return await mkdtemp(join(tmpdir(), 'bengi-komut-'));
+}
 
-/* 1. Temel: yardim cevaplanır, alıntılanır */
+const temizlenecek = [];
+
+/* 1. Temel: yardim cevaplanır, alıntılanır, dinleyici kapanır */
 {
+    const veri = await yeniVeri(); temizlenecek.push(veri);
     const s = sahteSoket();
     const { soz: p } = await tur(s, veri);
     s.ev.yay('messages.upsert', { type: 'notify', messages: [mesaj('A1', '905111111111@s.whatsapp.net', '!yardim')] });
@@ -74,43 +82,54 @@ const veri = await mkdtemp(join(tmpdir(), 'bengi-komut-'));
     d(s.ev.sayi('messages.upsert'), 0, 'dinleyici kaldırıldı');
 }
 
-/* 2. Aynı kişi hemen tekrar yazarsa cevap yok (bekleme) */
+/* 2. Aynı kişi aynı turda iki kez yazarsa tek cevap (bekleme) */
 {
-    const s = sahteSoket();
-    const { soz: p } = await tur(s, veri);
-    s.ev.yay('messages.upsert', { type: 'notify', messages: [mesaj('A2', '905111111111@s.whatsapp.net', '!anlat-bana')] });
-    const r = await p;
-    d(r.cevap, 0, 'bekleme: cevap yok');
-    d(r.atlanan, 1, 'bekleme: atlandı');
-    d(s.gonderiler.length, 0, 'bekleme: gönderim yok');
-}
-
-/* 3. Başka kişi cevap alır */
-{
-    const s = sahteSoket();
-    const { soz: p } = await tur(s, veri);
-    s.ev.yay('messages.upsert', { type: 'notify', messages: [mesaj('B1', '905222222222@s.whatsapp.net', '!ANLAT-BANA')] });
-    const r = await p;
-    d(r.cevap, 1, 'başka kişi');
-    d(s.gonderiler[0].icerik.text.includes('Dergi Ütopya'), true, 'anlat-bana metni');
-}
-
-/* 4. Özel mesaj, geçmiş, tanınmayan, kendimiz, append: hiçbiri cevaplanmaz */
-{
+    const veri = await yeniVeri(); temizlenecek.push(veri);
     const s = sahteSoket();
     const { soz: p } = await tur(s, veri);
     s.ev.yay('messages.upsert', {
         type: 'notify',
         messages: [
-            mesaj('C1', '905333333333@s.whatsapp.net', '!yardim', { jid: '905333333333@s.whatsapp.net' }),
-            mesaj('C2', '905444444444@s.whatsapp.net', '!yardim', { sn: simdi() - 3600 }),
-            mesaj('C3', '905555555555@s.whatsapp.net', '!bilinmeyen'),
-            mesaj('C4', '905000000000@s.whatsapp.net', '!yardim', { fromMe: true }),
-            mesaj('C5', '905666666666@s.whatsapp.net', 'merhaba nasılsın'),
-            mesaj('C6', '905777777777@s.whatsapp.net', null),
+            mesaj('B1', '905111111111@s.whatsapp.net', '!yardim'),
+            mesaj('B2', '905111111111@s.whatsapp.net', '!anlat-bana'),
         ],
     });
-    s.ev.yay('messages.upsert', { type: 'append', messages: [mesaj('C7', '905888888888@s.whatsapp.net', '!yardim')] });
+    const r = await p;
+    d(r.cevap, 1, 'bekleme: tek cevap');
+    d(r.atlanan, 1, 'bekleme: atlandı');
+}
+
+/* 3. Başka kişi cevap alır; Türkçe harfli komut da çalışır */
+{
+    const veri = await yeniVeri(); temizlenecek.push(veri);
+    const s = sahteSoket();
+    const { soz: p } = await tur(s, veri);
+    s.ev.yay('messages.upsert', {
+        type: 'notify',
+        messages: [mesaj('C1', '905222222222@s.whatsapp.net', '!yardım')],
+    });
+    const r = await p;
+    d(r.cevap, 1, 'başka kişi + türkçe harf');
+    d(s.gonderiler[0].icerik.text.includes('!anlat-bana'), true, 'yardım metni');
+}
+
+/* 4. Özel mesaj, eski mesaj, tanınmayan, kendimiz, append: hiçbiri cevaplanmaz */
+{
+    const veri = await yeniVeri(); temizlenecek.push(veri);
+    const s = sahteSoket();
+    const { soz: p } = await tur(s, veri);
+    s.ev.yay('messages.upsert', {
+        type: 'notify',
+        messages: [
+            mesaj('D1', '905333333333@s.whatsapp.net', '!yardim', { jid: '905333333333@s.whatsapp.net' }),
+            mesaj('D2', '905444444444@s.whatsapp.net', '!yardim', { sn: simdi() - 3600 }),
+            mesaj('D3', '905555555555@s.whatsapp.net', '!bilinmeyen'),
+            mesaj('D4', BEN, '!yardim', { fromMe: true }),
+            mesaj('D5', '905666666666@s.whatsapp.net', 'merhaba nasılsın'),
+            mesaj('D6', '905777777777@s.whatsapp.net', null),
+        ],
+    });
+    s.ev.yay('messages.upsert', { type: 'append', messages: [mesaj('D7', '905888888888@s.whatsapp.net', '!yardim')] });
     const r = await p;
     d(r.cevap, 0, 'filtre: cevap yok');
     d(s.gonderiler.length, 0, 'filtre: gönderim yok');
@@ -118,45 +137,51 @@ const veri = await mkdtemp(join(tmpdir(), 'bengi-komut-'));
 
 /* 5. Tur başına en fazla 5 cevap */
 {
+    const veri = await yeniVeri(); temizlenecek.push(veri);
     const s = sahteSoket();
     const { soz: p } = await tur(s, veri);
     const liste = [];
-    for (let i = 0; i < 7; i++) liste.push(mesaj('D' + i, `90590000000${i}@s.whatsapp.net`, '!yardim'));
+    for (let i = 0; i < 7; i++) liste.push(mesaj('E' + i, `90590000000${i}@s.whatsapp.net`, '!yardim'));
     s.ev.yay('messages.upsert', { type: 'notify', messages: liste });
     const r = await p;
     d(r.cevap, 5, 'en fazla 5 cevap');
     d(r.atlanan, 2, '2 atlandı');
-    d(s.gonderiler.length, 5, '5 gönderim');
 }
 
 /* 6. Aynı mesaj iki kez gelirse tek cevap */
 {
+    const veri = await yeniVeri(); temizlenecek.push(veri);
     const s = sahteSoket();
     const { soz: p } = await tur(s, veri);
-    const m = mesaj('E1', '905123123123@s.whatsapp.net', '!yardim');
+    const m = mesaj('F1', '905123123123@s.whatsapp.net', '!yardim');
     s.ev.yay('messages.upsert', { type: 'notify', messages: [m, m] });
     const r = await p;
     d(r.cevap, 1, 'tekrar eden mesaj');
 }
 
-/* 7. Kayıt dosyası yazıldı mı (sonraki turlar için) */
+/* 7. Durum dosyası: cevaplar / sonlar / islenen */
 {
+    const veri = await yeniVeri(); temizlenecek.push(veri);
+    const s = sahteSoket();
+    const { soz: p } = await tur(s, veri);
+    s.ev.yay('messages.upsert', { type: 'notify', messages: [mesaj('G1', '905456456456@s.whatsapp.net', '!yardim')] });
+    await p;
     const k = JSON.parse(await readFile(join(veri, 'komut.json'), 'utf8'));
-    d(Object.keys(k).length >= 1, true, 'komut.json yazıldı');
-    d(Object.values(k).every((n) => Number.isFinite(n)), true, 'zamanlar sayı');
+    d(typeof k.cevaplar, 'object', 'cevaplar nesnesi');
+    d(typeof k.sonlar, 'object', 'sonlar nesnesi');
+    d(k.sonlar[JID] > 0, true, 'sohbet işareti yazıldı');
+    d(k.islenen.includes('G1'), true, 'işlenen kimliği yazıldı');
 }
 
-/* 8. Pencere dolunca kendiliğinden kapanır (mesaj gelmese de) */
+/* 8. Pencere dolunca kendiliğinden kapanır */
 {
+    const veri = await yeniVeri(); temizlenecek.push(veri);
     const s = sahteSoket();
     const bas = Date.now();
-    const r = await (async () => {
-        const soz = komutlariDinle({
-            sock: s, sonZaman: Date.now() + 150, bekle, yaz: sessiz,
-            kutuphane, veriKlasoru: veri, beklemeDk: 5,
-        });
-        return soz;
-    })();
+    const r = await komutlariDinle({
+        sock: s, sonZaman: Date.now() + 150, bekle, yaz: sessiz,
+        kutuphane, veriKlasoru: veri, beklemeDk: 5,
+    });
     const gecenMs = Date.now() - bas;
     d(r.cevap, 0, 'boş pencere');
     d(gecenMs >= 120 && gecenMs < 2000, true, `pencere süresi ~150ms (${gecenMs}ms)`);
@@ -165,7 +190,7 @@ const veri = await mkdtemp(join(tmpdir(), 'bengi-komut-'));
 
 /* 9. Dinleme aralığı: her dakika değil, aralık dolunca bağlan */
 {
-    const s = Math.floor(Date.now() / 1000);
+    const s = simdi();
     d(dinlemeZamani(0, 5, s), true, 'hiç dinlenmedi → hemen');
     d(dinlemeZamani(undefined, 5, s), true, 'tanımsız → hemen');
     d(dinlemeZamani(s - 60, 5, s), false, '1 dk önce → bekle');
@@ -175,5 +200,63 @@ const veri = await mkdtemp(join(tmpdir(), 'bengi-komut-'));
     d(dinlemeZamani(s - 60, 0, s), false, 'aralık 0 → en az 5 dk sayılır');
 }
 
-await rm(veri, { recursive: true, force: true });
+/* 10. Bot KAPALIYKEN gelen komut, sonraki turda yakalanır (işaret eski ama mesaj yeni) */
+{
+    const veri = await yeniVeri(); temizlenecek.push(veri);
+    const s0 = simdi();
+    await writeFile(join(veri, 'komut.json'), JSON.stringify({
+        cevaplar: {}, sonlar: { [JID]: s0 - 400 }, islenen: [],
+    }));
+    const s = sahteSoket();
+    const { soz: p } = await tur(s, veri);
+    s.ev.yay('messages.upsert', { type: 'notify', messages: [mesaj('H1', '905321321321@s.whatsapp.net', '!yardim', { sn: s0 - 300 })] });
+    const r = await p;
+    d(r.cevap, 1, 'çevrimdışı gelen komut cevaplandı');
+    d(s.gonderiler.length, 1, 'çevrimdışı: gönderim');
+}
+
+/* 11. Aynı mesaj sonraki turda tekrar cevaplanmaz */
+{
+    const veri = await yeniVeri(); temizlenecek.push(veri);
+    await mkdir(veri, { recursive: true });
+    const s0 = simdi();
+    await writeFile(join(veri, 'komut.json'), JSON.stringify({
+        cevaplar: { '905777777777@s.whatsapp.net': s0 - 30 },
+        sonlar: { [JID]: s0 - 100 },
+        islenen: ['I1'],
+    }));
+    const s = sahteSoket();
+    const { soz: p } = await tur(s, veri);
+    s.ev.yay('messages.upsert', { type: 'notify', messages: [mesaj('I1', '905777777777@s.whatsapp.net', '!yardim', { sn: s0 - 90 })] });
+    const r = await p;
+    d(r.cevap, 0, 'tekrar gönderilen mesaj cevaplanmaz');
+}
+
+/* 12. 1 saatten eski mesaja cevap yok */
+{
+    const veri = await yeniVeri(); temizlenecek.push(veri);
+    const s0 = simdi();
+    await writeFile(join(veri, 'komut.json'), JSON.stringify({
+        cevaplar: {}, sonlar: { [JID]: s0 - 7200 }, islenen: [],
+    }));
+    const s = sahteSoket();
+    const { soz: p } = await tur(s, veri);
+    s.ev.yay('messages.upsert', { type: 'notify', messages: [mesaj('J1', '905989898989@s.whatsapp.net', '!yardim', { sn: s0 - 7000 })] });
+    const r = await p;
+    d(r.cevap, 0, '1 saatten eski: cevap yok');
+}
+
+/* 13. Eski biçim durum dosyası (düz {jid: sn}) okunur */
+{
+    const veri = await yeniVeri(); temizlenecek.push(veri);
+    const s0 = simdi();
+    await writeFile(join(veri, 'komut.json'), JSON.stringify({ '905654654654@s.whatsapp.net': s0 - 60 }));
+    const s = sahteSoket();
+    const { soz: p } = await tur(s, veri);
+    s.ev.yay('messages.upsert', { type: 'notify', messages: [mesaj('K1', '905654654654@s.whatsapp.net', '!yardim')] });
+    const r = await p;
+    d(r.cevap, 0, 'eski biçimdeki bekleme korunur');
+}
+
+for (const v of temizlenecek) await rm(v, { recursive: true, force: true });
 console.log(`${gecen} test geçti`);

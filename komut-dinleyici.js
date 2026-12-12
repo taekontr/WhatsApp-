@@ -1,44 +1,73 @@
 /**
  * komut-dinleyici.js: tur içinde gruptaki `!komut` mesajlarını dinler ve cevaplar.
  *
- * Bot mimarisi "tur atıp çık" olduğu için cevap anında değil, bir sonraki turda gelir
- * (en fazla ~1 dakika). Bu modül bağımlılıklarını dışarıdan alır: böylece WhatsApp'a
- * bağlanmadan, sahte bir soketle test edilebiliyor.
+ * Bot mimarisi "tur atıp çık" olduğu için cevap anında değil, bir sonraki turda gelir.
+ * Bağımlılıklar dışarıdan alınır: WhatsApp'a bağlanmadan, sahte soketle test edilebilir.
  *
- * Kurallar (gürültü ve ban riski için):
- *   - Yalnız grup sohbetleri; özelden cevap yok
- *   - Yalnız tur başladıktan sonra gelen mesajlar (yeniden bağlanınca geçmiş gelebiliyor)
- *   - Yalnız `!` ile başlayan, komutlar.js'de tanımlı komutlar
- *   - Gönderen başına `beklemeDk`da bir cevap
- *   - Tur başına en fazla `enFazlaCevap`
+ * Mesaj seçimi (v2.4):
+ *   - Sohbet başına "son görülen zaman" işareti tutulur (`veri/komut.json → sonlar`).
+ *     Böylece botun KAPALI olduğu sırada gelen komut, bir sonraki pencerede yakalanır.
+ *     (Eski sürüm yalnız tur başlangıcından sonraki mesajlara bakıyordu; çevrimdışı
+ *     gelen komut sonsuza kadar göz ardı ediliyordu.)
+ *   - 1 saatten eski mesajlara cevap yazılmaz (ilk kurulumda geçmişe cevap yağmasın).
+ *   - Aynı mesaj kimliği ikinci kez işlenmez (yeniden bağlanınca geçmiş tekrar geliyor).
+ *
+ * Diğer kurallar: yalnız grup (özelden yok), yalnız `!` + tanımlı komut, gönderen başına
+ * `beklemeDk`da bir cevap, tur başına en fazla `enFazlaCevap`.
  */
 import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { komutCoz, komutMetni, mesajMetni } from './komutlar.js';
 
 const DURUM_ADI = 'komut.json';
-const GECMIS_SN = 20;          // saat kaymasına pay
+const ILK_TUR_PAY_SN = 20;      // ilk turda: en fazla 20 sn geriye bak
+const EN_ESKI_SN = 3600;        // 1 saatten eski mesaja cevap yok
+const GERI_PAY_SN = 30;         // sıra dışı gelen mesajlara tolerans
+const ISLENEN_SAKLA = 100;      // son 100 mesaj kimliği
 const KAYIT_OMRU_SN = 7 * 86400;
 
-/** {jid: sonCevapSaniyesi}; 7 günden eskiler atılır. Bozuk dosya = sıfırdan başla. */
-async function bekleyenleriOku(dosya) {
-    try {
-        const d = JSON.parse(await readFile(dosya, 'utf8'));
-        const simdi = Math.floor(Date.now() / 1000);
-        const temiz = {};
-        for (const [jid, sn] of Object.entries(d || {})) {
-            if (Number.isFinite(sn) && simdi - sn < KAYIT_OMRU_SN) temiz[jid] = sn;
-        }
-        return temiz;
-    } catch {
-        return {};
+const nesneMi = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+function cevaplariTemizle(kayit, simdi) {
+    const temiz = {};
+    for (const [jid, sn] of Object.entries(kayit || {})) {
+        if (Number.isFinite(sn) && simdi - sn < KAYIT_OMRU_SN) temiz[jid] = sn;
     }
+    return temiz;
 }
 
-async function bekleyenleriYaz(dosya, liste) {
+/** Durum dosyası: {cevaplar:{jid:sn}, sonlar:{sohbet:sn}, islenen:[id]} — eski biçim de okunur. */
+async function durumOku(dosya) {
+    const simdi = Math.floor(Date.now() / 1000);
+    const bos = { cevaplar: {}, sonlar: {}, islenen: [] };
+    let ham;
+    try {
+        ham = JSON.parse(await readFile(dosya, 'utf8'));
+    } catch {
+        return bos;
+    }
+    if (!nesneMi(ham)) return bos;
+
+    if (!ham.cevaplar) {
+        /* Eski biçim: düz {jid: sonCevapSaniyesi} */
+        return { cevaplar: cevaplariTemizle(ham, simdi), sonlar: {}, islenen: [] };
+    }
+    return {
+        cevaplar: cevaplariTemizle(nesneMi(ham.cevaplar) ? ham.cevaplar : {}, simdi),
+        sonlar: nesneMi(ham.sonlar) ? ham.sonlar : {},
+        islenen: Array.isArray(ham.islenen) ? ham.islenen.slice(-ISLENEN_SAKLA) : [],
+    };
+}
+
+async function durumYaz(dosya, durum) {
     await mkdir(join(dosya, '..'), { recursive: true, mode: 0o700 });
     const gecici = dosya + '.yeni';
-    await writeFile(gecici, JSON.stringify(liste));
+    const yazilacak = {
+        cevaplar: durum.cevaplar,
+        sonlar: durum.sonlar,
+        islenen: durum.islenen.slice(-ISLENEN_SAKLA),
+    };
+    await writeFile(gecici, JSON.stringify(yazilacak));
     await rename(gecici, dosya);
 }
 
@@ -73,9 +102,9 @@ export async function komutlariDinle({
     const benMiyim = (jid) => benler.some((b) => areJidsSameUser(jid, b));
 
     const dosya = join(veriKlasoru, DURUM_ADI);
-    const baslangicSn = Math.floor(Date.now() / 1000) - GECMIS_SN;
-    const islenen = new Set();
-    const bekleyenler = await bekleyenleriOku(dosya);
+    const simdiSn = Math.floor(Date.now() / 1000);
+    const durum = await durumOku(dosya);
+    const islenen = new Set(durum.islenen);
     const isler = [];
     let cevap = 0;
     let atlanan = 0;
@@ -85,26 +114,36 @@ export async function komutlariDinle({
         if (!m?.key || m.key.fromMe) return;
         const jid = String(m.key.remoteJid || '');
         if (!jid.endsWith('@g.us')) return;                        // özelden cevap yok
+
         if (m.key.id) {
             if (islenen.has(m.key.id)) return;                     // aynı mesaj iki kez
             islenen.add(m.key.id);
         }
-        if ((Number(m.messageTimestamp) || 0) < baslangicSn) return; // geçmiş/tekrar gelen
+
+        const sn = Number(m.messageTimestamp) || 0;
+        if (!sn) return;
+        if (sn < simdiSn - EN_ESKI_SN) return;                     // 1 saatten eski
+
+        const son = Number(durum.sonlar[jid]) || 0;
+        const esik = son > 0 ? son - GERI_PAY_SN : simdiSn - ILK_TUR_PAY_SN;
+        if (sn < esik) return;                                     // geçmiş / tekrar gelen
+
+        if (sn > son) { durum.sonlar[jid] = sn; degisti = true; }  // sohbet işareti ilerlesin
+
         const gonderen = String(m.key.participant || m.participant || '');
         if (!gonderen || benMiyim(gonderen)) return;                // kendi mesajımız
 
         const ad = komutCoz(mesajMetni(m));
         if (!ad) return;                                           // tanınmayan: sessiz
 
-        const simdi = Math.floor(Date.now() / 1000);
-        if (simdi - (bekleyenler[gonderen] || 0) < beklemeDk * 60) { atlanan++; return; }
+        if (simdiSn - (durum.cevaplar[gonderen] || 0) < beklemeDk * 60) { atlanan++; return; }
         if (cevap >= enFazlaCevap) { atlanan++; return; }
 
         const metin = komutMetni(ad);
         if (!metin) return;
 
         cevap++;
-        bekleyenler[gonderen] = simdi;
+        durum.cevaplar[gonderen] = simdiSn;
         degisti = true;
         try {
             await sock.sendMessage(jid, { text: metin }, { quoted: m });
@@ -127,7 +166,10 @@ export async function komutlariDinle({
     sock.ev.off('messages.upsert', dinleyici);
 
     await Promise.allSettled(isler);
-    if (degisti) await bekleyenleriYaz(dosya, bekleyenler).catch(() => {});
+    if (degisti) {
+        durum.islenen = [...islenen].slice(-ISLENEN_SAKLA);
+        await durumYaz(dosya, durum).catch(() => {});
+    }
 
     yaz(`Komut penceresi kapandı (${cevap} cevap${atlanan ? `, ${atlanan} atlandı` : ''}).`);
     return { cevap, atlanan };

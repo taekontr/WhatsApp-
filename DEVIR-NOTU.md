@@ -253,7 +253,13 @@ Bot artık turunda bir süre bağlı kalıp **iki komuta** cevap veriyor: `!yard
   edilebiliyor (`test-komut.mjs`, 21 doğrulama, WhatsApp'a bağlanmadan).
 - Kurallar: yalnız grup (özelden yok), yalnız `!` + tanımlı komut, gönderen başına 5 dakikada bir,
   tur başına en fazla 5 cevap, kendi mesajları ve geçmiş mesajlar yok sayılır.
-- `veri/komut.json`: gönderen başına son cevap zamanı (7 günden eskisi atılır).
+- `veri/komut.json`: gönderen başına son cevap zamanı (7 günden eskisi atılır), sohbet başına
+  "son görülen mesaj zamanı" ve son 100 mesaj kimliği.
+- **v2.4 düzeltmesi:** eski sürüm yalnız tur başından sonraki mesajlara bakıyordu; bot kapalıyken
+  gelen komut bir sonraki pencerede "geçmiş" sayılıp yok sayılıyordu (kullanıcı 7 dakika bekledi,
+  cevap gelmedi). Artık sohbet işareti kullanılıyor: mesaj işaretten yeniyse, tur başında gelmemiş
+  olsa da cevaplanır. 1 saatten eski mesajlara cevap yok; aynı mesaj kimliği ikinci kez işlenmez.
+  `!yardım` gibi Türkçe harfli yazımlar da `!yardim` sayılıyor.
 - Kapatma: `.env` → `GRUP_KOMUTLARI=0`. Panelde "Gönderim açık" kapalıysa komutlar da susar.
 - **Yapılmayan:** dergi sayısı yayınlanınca otomatik duyuru. Bunun için site tarafında
   (`admin/dergi-sayi.php` yayın akışı) `wb_gruba_yaz('topluluk', ...)` kancası gerekir; şimdilik
