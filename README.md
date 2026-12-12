@@ -72,12 +72,19 @@ Bot, turunda bir süre bağlı kalıp **yalnız** şu komutlara cevap verir:
 | `!anlat-bana` | Botun ne yaptığını ve Bengi'nin sitelerini (bengi.org.tr, Dergi Ütopya, üye platformu, Econova, Avalon) anlatır |
 | `!yardim` | Komut listesi |
 
-- Cevap anında değil, **en fazla bir dakika** içinde gelir (bot dakikada bir tur atıyor, turda ~35 saniye dinliyor).
+- Cevap anında değil: bot **iş yokken her dakika bağlanmaz**. Komutlar için en fazla
+  `KOMUT_ARALIGI_DK`da bir (varsayılan **5 dk**) kısa bir pencere açar (`KOMUT_PENCERE_SN`, varsayılan **25 sn**).
+  Bu yüzden cevap **1–5 dakika** gecikebilir. İş varsa (gönderilecek mesaj / grup listesi) bot zaten bağlıdır,
+  o turda dinlemek **ek bağlantı** getirmez.
 - Yalnız **grup** sohbetleri: özelden cevap yok. Yalnız `!` ile başlayan, tanımlı komutlar; normal sohbete karışmaz.
 - Aynı kişiye **5 dakikada bir** cevap, tur başına en fazla 5 cevap; botun kendi mesajları ve geçmiş mesajlar yok sayılır.
 - Metinler `komutlar.js` içinde: yeni site eklemek bir satır, yeni komut eklemek bir fonksiyon.
-- Kapatmak: `.env`'de `GRUP_KOMUTLARI=0`. Pencereyi değiştirmek: `KOMUT_PENCERE_SN` (15–45).
+- Kapatmak: `.env`'de `GRUP_KOMUTLARI=0`. Aralık/istek sıklığı: `KOMUT_ARALIGI_DK`, `KOMUT_PENCERE_SN` (15–45).
 - Panelde **Gönderim açık** kapalıysa bot komutlara da cevap vermez (tek anahtar).
+
+**Yük/risk:** her dakika bağlanmak günde 1440 el sıkışması demek. 5 dakikalık aralıkla bu **288**'e düşer;
+iş olan turlar zaten bağlı olduğu için ek maliyet yok. Bağlantı sayısı düştükçe hem hosting yükü
+hem numaranın "sürekli yeniden bağlanan istemci" görünmesi azalır.
 
 ## Eski yol: grup kimliği `.env`'de
 

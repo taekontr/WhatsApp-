@@ -27,6 +27,8 @@ export const KOMUTLAR = {
             '!yardim — bu liste',
             '',
             'Bot yalnız bu komutlara cevap verir, sohbete karışmaz; aynı kişiye en çok 5 dakikada bir yazar.',
+            '',
+            'Cevap anında gelmez: bot iş yokken WhatsApp’a her dakika değil, birkaç dakikada bir kısa süre bağlanır. Bu yüzden cevap 1–5 dakika gecikebilir.',
         ].join('\n');
     },
 
@@ -35,7 +37,7 @@ export const KOMUTLAR = {
         return [
             '*Bengi WhatsApp botu*',
             '',
-            'Tek işi var: Bengi’nin duyurularını ve ekipten gelen mesajları bu gruba düşürmek. Üye platformuna düzenli olarak “iş var mı” diye sorar; iş yoksa WhatsApp’a hiç bağlanmaz, varsa mesajı gönderip çıkar. Nereye gideceğini, görselli mi gideceğini panel belirler (Yönetim › Komuta › WhatsApp Botu).',
+            'Tek işi var: Bengi’nin duyurularını ve ekipten gelen mesajları bu gruba düşürmek. Üye platformuna düzenli olarak “iş var mı” diye sorar; iş varsa bağlanır, mesajı gönderip çıkar. İş yoksa WhatsApp’a yalnız komutlar için seyrek (birkaç dakikada bir) kısa süre bağlanır. Nereye gideceğini, görselli mi gideceğini panel belirler (Yönetim › Komuta › WhatsApp Botu).',
             '',
             'Bot kendi başına duyuru uydurmaz, kimseye özelden yazmaz, gelen mesajlara kendiliğinden cevap vermez. Yalnız aşağıdaki komutlara cevap verir.',
             '',

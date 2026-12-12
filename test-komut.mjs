@@ -5,7 +5,7 @@
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { komutlariDinle } from './komut-dinleyici.js';
+import { komutlariDinle, dinlemeZamani } from './komut-dinleyici.js';
 
 let gecen = 0;
 const d = (gercek, beklenen, ad) => {
@@ -161,6 +161,18 @@ const veri = await mkdtemp(join(tmpdir(), 'bengi-komut-'));
     d(r.cevap, 0, 'boş pencere');
     d(gecenMs >= 120 && gecenMs < 2000, true, `pencere süresi ~150ms (${gecenMs}ms)`);
     d(s.ev.sayi('messages.upsert'), 0, 'dinleyici kapandı');
+}
+
+/* 9. Dinleme aralığı: her dakika değil, aralık dolunca bağlan */
+{
+    const s = Math.floor(Date.now() / 1000);
+    d(dinlemeZamani(0, 5, s), true, 'hiç dinlenmedi → hemen');
+    d(dinlemeZamani(undefined, 5, s), true, 'tanımsız → hemen');
+    d(dinlemeZamani(s - 60, 5, s), false, '1 dk önce → bekle');
+    d(dinlemeZamani(s - 299, 5, s), false, '4:59 önce → bekle');
+    d(dinlemeZamani(s - 300, 5, s), true, '5 dk önce → dinle');
+    d(dinlemeZamani(s - 60, 1, s), true, 'aralık 1 dk');
+    d(dinlemeZamani(s - 60, 0, s), false, 'aralık 0 → en az 5 dk sayılır');
 }
 
 await rm(veri, { recursive: true, force: true });

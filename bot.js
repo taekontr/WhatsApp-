@@ -35,7 +35,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
-import { komutlariDinle } from './komut-dinleyici.js';
+import { komutlariDinle, dinlemeZamani } from './komut-dinleyici.js';
 
 /* Kütüphaneler ilk gerektiğinde yüklenir: yeni bir şey yokken tur bir saniyede biter (dakikada bir çalışabilsin) */
 let K = null;
@@ -69,12 +69,15 @@ const AYAR = {
     siteApi: (env.SITE_API || 'https://uye.bengi.org.tr/api/whatsapp/bot.php').trim(),
     siteAnahtari: (env.SITE_ANAHTARI || '').trim(),
     grupKomutlari: env.GRUP_KOMUTLARI !== '0',
-    komutPencereSn: Math.min(45, Math.max(15, Number(env.KOMUT_PENCERE_SN || 35))),
+    /* Komutlar için her dakika bağlanmıyoruz: en fazla bu aralıkta bir kısa pencere açılır. */
+    komutAraligiDk: Math.max(1, Number(env.KOMUT_ARALIGI_DK || 5)),
+    komutPencereSn: Math.min(45, Math.max(15, Number(env.KOMUT_PENCERE_SN || 25))),
     komutBeklemeDk: Math.max(1, Number(env.KOMUT_BEKLEME_DK || 5)),
 };
 const SITE_MODU = AYAR.siteAnahtari !== '';
 const OTURUM = join(AYAR.veriKlasoru, 'oturum');
 const DURUM = join(AYAR.veriKlasoru, 'durum.json');
+const SON_DINLEME = join(AYAR.veriKlasoru, 'dinleme.json');
 const komut = process.argv[2] || 'calis';
 
 const yaz = (...a) => console.log(new Date().toISOString().replace('T', ' ').slice(0, 19), ...a);
@@ -477,6 +480,28 @@ async function siteGonder(sock, gonderimler, gorselAcik) {
     }
 }
 
+/** En son hangi saniyede komut dinlediğimiz (yoksa 0). */
+async function sonDinlemeOku() {
+    try {
+        const d = JSON.parse(await readFile(SON_DINLEME, 'utf8'));
+        return Number(d?.son) || 0;
+    } catch {
+        return 0;
+    }
+}
+
+/** Dinleme zamanını yaz: çöküp her dakika yeniden bağlanma döngüsü olmasın. */
+async function sonDinlemeYaz() {
+    try {
+        await mkdir(AYAR.veriKlasoru, { recursive: true, mode: 0o700 });
+        const gecici = SON_DINLEME + '.yeni';
+        await writeFile(gecici, JSON.stringify({ son: Math.floor(Date.now() / 1000) }));
+        await rename(gecici, SON_DINLEME);
+    } catch {
+        /* yazamazsak da tur devam etsin: en kötü ihtimalle bir sonraki turda yine dinler */
+    }
+}
+
 /**
  * Bir site turu: siteye "buradayım" der, cevaba göre ya hiçbir şey yapmadan çıkar ya da WhatsApp'a bağlanıp
  * eşleşir / grupları bildirir / sıradakileri gönderir / bağlantıyı keser. Dönüş: çıkış kodu.
@@ -508,12 +533,19 @@ async function siteTuru() {
 
     const gonderimler = Array.isArray(cevap.gonderimler) ? cevap.gonderimler : [];
     const komutAcik = AYAR.grupKomutlari && cevap.acik !== false; // panelde gönderim kapalıysa cevap da yok
-    if (!cevap.gruplari_yenile && !gonderimler.length && !komutAcik) return 0; // yapacak iş yok: WhatsApp'a hiç bağlanma
+
+    /* İş yoksa WhatsApp'a bağlanmıyoruz. Grup komutları için de her dakika bağlanmak yerine
+       KOMUT_ARALIGI_DK'da bir kısa pencere açıyoruz. İş varsa zaten bağlıyız; o turda dinlemek
+       ek bağlantı getirmez. */
+    const isVar = cevap.gruplari_yenile || gonderimler.length > 0;
+    const dinlenecek = komutAcik && (isVar || dinlemeZamani(await sonDinlemeOku(), AYAR.komutAraligiDk));
+    if (!isVar && !dinlenecek) return 0; // yapacak iş yok: WhatsApp'a hiç bağlanma
+    if (dinlenecek) await sonDinlemeYaz();
 
     /* Komut penceresi tur başından sayılır: gönderim uzarsa dinleme kısalır, tur 60 saniyeyi aşmaz. */
     const dinlemeSonu = Date.now() + AYAR.komutPencereSn * 1000;
 
-    yaz(`WhatsApp'a bağlanılıyor (${gonderimler.length} mesaj${cevap.gruplari_yenile ? ', grup listesi' : ''}${komutAcik ? ', komutlar dinlenecek' : ''}).`);
+    yaz(`WhatsApp'a bağlanılıyor (${gonderimler.length} mesaj${cevap.gruplari_yenile ? ', grup listesi' : ''}${dinlenecek ? ', komutlar dinlenecek' : ''}).`);
     return await new Promise((bitti) => {
         const ac = () => baglan({
             hazirOlunca: async (sock) => {
@@ -521,7 +553,7 @@ async function siteTuru() {
                 try {
                     if (cevap.gruplari_yenile) await gruplariBildir(sock);
                     if (gonderimler.length) await siteGonder(sock, gonderimler, cevap.gorsel !== false);
-                    if (komutAcik) {
+                    if (dinlenecek) {
                         await komutlariDinle({
                             sock, sonZaman: dinlemeSonu, bekle, yaz, kutuphane,
                             veriKlasoru: AYAR.veriKlasoru, beklemeDk: AYAR.komutBeklemeDk,

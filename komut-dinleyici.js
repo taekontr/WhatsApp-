@@ -43,6 +43,16 @@ async function bekleyenleriYaz(dosya, liste) {
 }
 
 /**
+ * Komut penceresi açılmalı mı? `sonSn`: en son dinleme (saniye), `aralikDk`: en az bekleme.
+ * Hiç dinlenmediyse (0/undefined) hemen açılır. Saf fonksiyon: test edilebilir.
+ */
+export function dinlemeZamani(sonSn, aralikDk, simdiSn = Math.floor(Date.now() / 1000)) {
+    const aralik = Math.max(1, Number(aralikDk) || 5) * 60;
+    const son = Number(sonSn) || 0;
+    return son <= 0 || simdiSn - son >= aralik;
+}
+
+/**
  * @param {object}   p
  * @param {object}   p.sock            Baileys soketi (sendMessage, ev.on/off, user)
  * @param {number}   p.sonZaman        Dinlemenin biteceği an (ms)

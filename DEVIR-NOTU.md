@@ -237,8 +237,17 @@ kullanıcı tarafından yapıldı (çalıştığını bildirdi).**
 
 Bot artık turunda bir süre bağlı kalıp **iki komuta** cevap veriyor: `!yardim`, `!anlat-bana`.
 
-- Mimari aynı: dakikada bir tur. Tur süresi 60 saniyeyi aşmasın diye dinleme penceresi tur başından
-  sayılıyor (`KOMUT_PENCERE_SN`, varsayılan 35; 15–45 arası).
+- Mimari aynı: dakikada bir tur, ama **iş yokken her dakika WhatsApp'a bağlanılmıyor**. Komutlar için
+  `KOMUT_ARALIGI_DK`da bir (varsayılan **5 dk**) kısa pencere açılıyor (`KOMUT_PENCERE_SN`, varsayılan
+  **25 sn**; 15–45). Cevap gecikmesi 1–5 dakika. İş varsa (gönderim/grup listesi) zaten bağlı olduğu için
+  o turda dinlemek ek bağlantı değil. En son dinleme zamanı `veri/dinleme.json`'da; çökme olursa
+  her dakika yeniden bağlanma döngüsü olmaz.
+- **Yük/risk (ölçüm değil, hesap):** her dakika bağlanmak günde 1440 el sıkışma; 5 dakikada bir 288.
+  Her el sıkışması kaba bir tahminle 30–150 KB (TLS + Noise + uygulama durumu) → günde ~10–45 MB,
+  ayda ~0,3–1,3 GB. Node süreci başına tepe bellek ~60–120 MB, süreç ~25–35 sn yaşıyor; paylaşımlı
+  hostingin cron limitleri için sorun değil. Telefon tarafında pil/trafik yükü yok (çoklu cihazda
+  mesajlar cihaza ayrı şifrelenir); risk **hesap** riski: bağlantı sıklığı değil, resmî olmayan istemci
+  + mesaj hacmi + şikâyet. Bu yüzden aralık 5 dk, mesaj hızı zaten tur başına 3.
 - `komutlar.js` — komut metinleri + site listesi (**tek yer**: yeni site = bir satır).
 - `komut-dinleyici.js` — dinleme/cevaplama; bağımlılıkları dışarıdan aldığı için sahte soketle test
   edilebiliyor (`test-komut.mjs`, 21 doğrulama, WhatsApp'a bağlanmadan).
