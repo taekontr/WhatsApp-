@@ -72,7 +72,7 @@ async function ayarlar() {
     let dosya = {};
     if (existsSync(ENV_DOSYASI)) dosya = envOku(await readFile(ENV_DOSYASI, 'utf8'));
     const ortam = {};
-    for (const k of ['GITHUB_JETON', 'GITHUB_DEPO', 'GITHUB_DAL', 'GITHUB_API']) {
+    for (const k of ['GITHUB_JETON', 'GITHUB_DEPO', 'GITHUB_DAL', 'GITHUB_API', 'GITHUB_HAM', 'GITHUB_WEB']) {
         if (process.env[k]) ortam[k] = process.env[k];
     }
     const e = { ...dosya, ...ortam };
@@ -81,6 +81,9 @@ async function ayarlar() {
         depo: (e.GITHUB_DEPO || 'taekontr/WhatsApp-').trim(),
         dal: (e.GITHUB_DAL || 'main').trim(),
         api: (e.GITHUB_API || 'https://api.github.com').replace(/\/+$/, ''),
+        /* Dosya içerikleri API'den değil ham sunucudan: API istek sınırına (60/saat) takılmasın */
+        ham: (e.GITHUB_HAM || 'https://raw.githubusercontent.com').replace(/\/+$/, ''),
+        web: (e.GITHUB_WEB || 'https://github.com').replace(/\/+$/, ''),
     };
 }
 
@@ -88,6 +91,32 @@ function basliklar(a) {
     const h = { Accept: 'application/vnd.github+json', 'User-Agent': 'BengiBotGuncelle/1.0' };
     if (a.jeton) h.Authorization = `Bearer ${a.jeton}`;
     return h;
+}
+
+/**
+ * Dalın son commit'i: önce GitHub'ın atom akışı (API sayacına SAYILMAZ),
+ * olmazsa REST API. Böylece jetonsuz 60 istek/saat sınırına takılmayız.
+ */
+async function sonCommit(a) {
+    const url = `${a.web}/${a.depo}/commits/${encodeURIComponent(a.dal)}.atom`;
+    try {
+        const y = await fetch(url, { headers: { 'User-Agent': 'BengiBotGuncelle/1.0' }, signal: AbortSignal.timeout(25000) });
+        if (y.ok) {
+            const x = await y.text();
+            const sha = (x.match(/Grit::Commit\/([0-9a-f]{40})/) || [])[1];
+            const baslik = (x.match(/<entry>[\s\S]*?<title>([\s\S]*?)<\/title>/) || [])[1] || '';
+            if (sha) {
+                return {
+                    sha,
+                    mesaj: baslik.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim(),
+                };
+            }
+        }
+    } catch {
+        /* atom alınamadı: API'yi dene */
+    }
+    const c = await (await istek(a, `/repos/${a.depo}/commits/${encodeURIComponent(a.dal)}`)).json();
+    return { sha: String(c?.sha || ''), mesaj: String(c?.commit?.message || '') };
 }
 
 async function istek(a, yol) {
@@ -183,7 +212,16 @@ async function main() {
     let durum = {};
     try { durum = JSON.parse(await readFile(DURUM, 'utf8')); } catch { /* ilk çalıştırma */ }
 
-    const commit = await (await istek(a, `/repos/${a.depo}/commits/${encodeURIComponent(a.dal)}`)).json();
+    let commit;
+    try {
+        commit = await sonCommit(a);
+    } catch (h) {
+        if (/^403/.test(String(h.message))) {
+            yaz('GitHub istek sınırı (403). Sonraki turda yeniden denenecek.');
+            return 0; // hata değil: sınır saatlik, kendiliğinden açılır
+        }
+        throw h;
+    }
     const sha = String(commit?.sha || '');
     if (!sha) throw new Error('commit bilgisi okunamadı');
 
@@ -191,19 +229,24 @@ async function main() {
         yaz(`Güncel (${sha.slice(0, 7)}), yapılacak yok.`);
         return 0;
     }
-    yaz(`Yeni sürüm: ${sha.slice(0, 7)} — ${String(commit?.commit?.message || '').split('\n')[0].slice(0, 80)}`);
+    yaz(`Yeni sürüm: ${sha.slice(0, 7)} — ${String(commit?.mesaj || '').split('\n')[0].slice(0, 80)}`);
 
-    /* 1) İndir (hepsi bellekte: toplam birkaç yüz KB) */
+    /* 1) İndir (hepsi bellekte: toplam birkaç yüz KB)
+          raw.githubusercontent.com API sayacına sayılmaz. */
     const yeni = {};
     const atlanan = [];
     for (const ad of DOSYALAR) {
+        const url = `${a.ham}/${a.depo}/${sha}/${ad}`;
         try {
-            const c = await (await istek(a, `/repos/${a.depo}/contents/${encodeURIComponent(ad)}?ref=${sha}`)).json();
-            if (c.type !== 'file' || typeof c.content !== 'string') { atlanan.push(ad); continue; }
-            yeni[ad] = Buffer.from(c.content, 'base64');
+            const yanit = await fetch(url, {
+                headers: a.jeton ? { Authorization: `Bearer ${a.jeton}`, 'User-Agent': 'BengiBotGuncelle/1.0' } : { 'User-Agent': 'BengiBotGuncelle/1.0' },
+                signal: AbortSignal.timeout(25000),
+            });
+            if (yanit.status === 404) { atlanan.push(ad); continue; } // depoda yok
+            if (!yanit.ok) throw new Error(`ham dosya ${yanit.status}: ${ad}`);
+            yeni[ad] = Buffer.from(await yanit.arrayBuffer());
         } catch (h) {
-            if (h.kod === 404) { atlanan.push(ad); continue; } // depoda yok: sorun değil
-            throw h;
+            throw new Error(`${ad} indirilemedi: ${h.message}`);
         }
     }
     if (!yeni['bot.js']) throw new Error('bot.js indirilemedi, güncelleme yapılmadı');

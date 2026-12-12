@@ -46,16 +46,25 @@ const sunucu = createServer((istek, yanit) => {
     ISTENEN.push(yol);
     const json = (kod, veri) => { yanit.writeHead(kod, { 'Content-Type': 'application/json' }); yanit.end(JSON.stringify(veri)); };
 
+    if (yol === '/x/y/commits/main.atom') {
+        yanit.writeHead(200, { 'Content-Type': 'application/atom+xml' });
+        return yanit.end(`<?xml version="1.0"?><feed><entry><id>tag:github.com,2008:Grit::Commit/${SHA}</id><title>test commit</title></entry></feed>`);
+    }
     if (yol === '/repos/x/y/commits/main') {
         return json(200, { sha: SHA, commit: { message: 'test commit' } });
     }
-    const m = yol.match(/^\/repos\/x\/y\/contents\/(.+)$/);
+    /* Dosyalar artık ham sunucudan: /ham/<depo>/<sha>/<ad> */
+    const m = yol.match(/^\/ham\/x\/y\/[0-9a-f]+\/(.+)$/);
     if (m) {
         const ad = m[1];
         let icerik = dosyalar[ad];
         if (ad === 'bot.js') icerik = botJs;
-        if (icerik === undefined) return json(404, { message: 'Not Found' });
-        return json(200, { type: 'file', encoding: 'base64', content: Buffer.from(icerik).toString('base64') });
+        if (icerik === undefined) {
+            yanit.writeHead(404, { 'Content-Type': 'text/plain' });
+            return yanit.end('404: Not Found');
+        }
+        yanit.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+        return yanit.end(icerik);
     }
     return json(404, { message: 'Not Found' });
 });
@@ -87,6 +96,8 @@ function calistir(kok, ek = {}) {
             env: {
                 ...process.env,
                 GITHUB_API: adres,
+                GITHUB_HAM: adres + '/ham',
+                GITHUB_WEB: adres,
                 GITHUB_DEPO: 'x/y',
                 GITHUB_DAL: 'main',
                 GITHUB_JETON: 'test',
@@ -112,8 +123,10 @@ function calistir(kok, ek = {}) {
     d(await readFile(join(kok, 'veri', 'bot.log'), 'utf8'), 'eski log\n', 'veri/ korundu');
     const durum = JSON.parse(await readFile(join(kok, '.guncelle.json'), 'utf8'));
     d(durum.sha, SHA, 'durum dosyası yazıldı');
-    d(ISTENEN.some((y) => y.includes('contents/bot.js')), true, 'bot.js istendi');
-    d(ISTENEN.some((y) => y.includes('contents/package-lock.json')), true, 'lock soruldu');
+    d(ISTENEN.some((y) => y.includes('/ham/x/y/') && y.endsWith('/bot.js')), true, 'bot.js ham sunucudan istendi');
+    d(ISTENEN.some((y) => y.includes('/contents/')), false, 'API contents kullanılmadı');
+    d(ISTENEN.some((y) => y.endsWith('.atom')), true, 'commit atom akışından alındı');
+    d(ISTENEN.some((y) => y === '/repos/x/y/commits/main'), false, 'REST commit API kullanılmadı');
     d(r.stdout.includes('bağımlılıklar kuruluyor') || r.stdout.includes('Bağımlılıklar değişti'), false, 'sürüm değişti, npm ci yok');
 
     /* 2. Aynı commit: hiçbir dosya istenmez */
@@ -121,7 +134,7 @@ function calistir(kok, ek = {}) {
     const r2 = await calistir(kok);
     d(r2.status, 0, 'ikinci çalıştırma 0');
     d(r2.stdout.includes('Güncel'), true, 'güncel mesajı');
-    d(ISTENEN.filter((y) => y.includes('contents/')).length, 0, 'içerik isteği yok');
+    d(ISTENEN.filter((y) => y.includes('/ham/') || y.includes('/contents/')).length, 0, 'içerik isteği yok');
 
     /* 3. Bozuk sözdizimi: dosyalar geri alınır */
     botJs = 'export const x = ;\n';
