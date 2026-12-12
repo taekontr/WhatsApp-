@@ -30,4 +30,5 @@ fi
 GUNLUK="veri/guncelle.log"
 if [ ! -d veri ]; then GUNLUK="guncelle.log"; fi
 
+export BENGI_NODE="$N"
 exec "$L" --library-path "$K" "$N" guncelle.mjs >> "$GUNLUK" 2>&1

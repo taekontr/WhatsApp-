@@ -11,6 +11,17 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const BURASI = fileURLToPath(new URL('.', import.meta.url));
+
+/* Node gömülü yükleyiciyle başlatıldıysa process.execPath yükleyiciyi gösterir;
+   çocuk süreçte gerçek ikiliyi kullan. */
+const NODE = (() => {
+    if (process.env.BENGI_NODE && existsSync(process.env.BENGI_NODE)) return process.env.BENGI_NODE;
+    if (/ld-(linux|musl)/i.test(String(process.execPath || ''))) {
+        const aday = join(BURASI, 'node', 'bin', 'node');
+        if (existsSync(aday)) return aday;
+    }
+    return process.execPath;
+})();
 let gecen = 0;
 const d = (gercek, beklenen, ad) => {
     gecen++;
@@ -69,7 +80,7 @@ async function hazirla() {
  */
 function calistir(kok, ek = {}) {
     return new Promise((cozum) => {
-        const p = spawn(process.execPath, [join(kok, 'guncelle.mjs')], {
+        const p = spawn(NODE, [join(kok, 'guncelle.mjs')], {
             cwd: kok,
             env: {
                 ...process.env,

@@ -42,6 +42,23 @@ const CALISTIRILABILIR = ['basla.sh', 'calistir.sh', 'guncelle.sh', 'kutuphane-h
 
 const yaz = (...a) => console.log(new Date().toISOString().replace('T', ' ').slice(0, 19), ...a);
 
+/**
+ * Gerçek Node ikilisinin yolu.
+ *
+ * TUZAK: Node, kendi gömülü yükleyicimizle (kutuphane/ld-linux-x86-64.so.2) başlatıldığında
+ * process.execPath yükleyiciyi gösterir. Onu çalıştırmaya kalkarsak "--check" bir dosya adı
+ * sanılır ve her güncelleme "bozuk" sayılıp geri alınır. Bu yüzden yolu açıkça buluyoruz.
+ */
+function nodeYolu() {
+    if (process.env.BENGI_NODE && existsSync(process.env.BENGI_NODE)) return process.env.BENGI_NODE;
+    const p = String(process.execPath || '');
+    if (/ld-(linux|musl)/i.test(p)) {
+        const aday = join(KOK, 'node', 'bin', 'node');
+        if (existsSync(aday)) return aday;
+    }
+    return p;
+}
+
 function envOku(metin) {
     const d = {};
     for (const satir of metin.split('\n')) {
@@ -109,7 +126,7 @@ function jsDenetle(yol) {
     } catch (h) {
         return `dosya okunamadı: ${h.message}`;
     }
-    const r = spawnSync(process.execPath, ['--check', '--input-type=module'], { cwd: KOK, input: icerik, encoding: 'utf8' });
+    const r = spawnSync(nodeYolu(), ['--check', '--input-type=module'], { cwd: KOK, input: icerik, encoding: 'utf8' });
     return r.status === 0 ? null : (r.stderr || r.stdout || 'sözdizimi hatası').split('\n').slice(0, 3).join(' ');
 }
 
@@ -122,7 +139,7 @@ async function npmKur() {
     if (existsSync(yedek)) await rm(yedek, { recursive: true, force: true });
     if (existsSync(nm)) await rename(nm, yedek);
 
-    const r = spawnSync(process.execPath, [npmCli, 'ci', '--omit=dev'], {
+    const r = spawnSync(nodeYolu(), [npmCli, 'ci', '--omit=dev'], {
         cwd: KOK,
         encoding: 'utf8',
         env: { ...process.env, PATH: join(KOK, 'node', 'bin') + ':' + (process.env.PATH || '') },
