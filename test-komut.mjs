@@ -282,12 +282,31 @@ const temizlenecek = [];
 /* 16. Komut metinlerinde uzun tire/çift boşluk yok (WhatsApp'ta düzgün görünsün) */
 {
     const m = await import('./komutlar.js');
+    const kisaKomutlar = ['saat', 'surum', 'yazi-tura', 'kalan', 'sec', 'zar', 'sifre', 'say'];
     for (const ad of m.KOMUT_ADLARI) {
         const t = m.komutMetni(ad);
+        d(typeof t === 'string' && t.length > 0, true, `${ad}: metin var`);
         d(/[—–]/.test(t), false, `${ad}: uzun tire yok`);
         d(t.split('\n').some((satir) => satir.trim().includes('  ')), false, `${ad}: satır içi çift boşluk yok`);
-        d(t.length > 60 && t.length < 4000, true, `${ad}: metin uzunluğu makul`);
+        if (!kisaKomutlar.includes(ad)) d(t.length > 60 && t.length < 4000, true, `${ad}: metin uzunluğu makul`);
     }
+}
+
+/* 20. Argüman alan komutlar: kalan gün, kelime sayısı, seçim, şifre, zar */
+{
+    const m = await import('./komutlar.js');
+    d(/gün kaldı|gün geçti|O gün bugün/.test(m.komutMetni('kalan', '31.12.2030')), true, 'kalan: tarih çözüldü');
+    d(m.komutMetni('kalan', 'abc').includes('Kullanım'), true, 'kalan: bozuk tarih → kullanım');
+    const say = m.komutMetni('say', 'bir iki üç');
+    d(say.includes('Kelime: 3'), true, 'say: kelime sayısı');
+    d(m.komutMetni('say', '').includes('Kullanım'), true, 'say: argümansız kullanım');
+    d(m.komutMetni('sec', 'a | b').startsWith('Seçtim: '), true, 'sec: seçim yapıldı');
+    const sifre = m.komutMetni('sifre', '10');
+    d(/Şifre \(10 karakter\):\n\S{10}\n/.test(sifre), true, 'sifre: 10 karakter');
+    d(/^Zar: [1-6]$/.test(m.komutMetni('zar')), true, 'zar: tek zar');
+    d(m.komutMetni('zar', '3').includes('Toplam:'), true, 'zar: üç zar');
+    d(['Yazı.', 'Tura.'].includes(m.komutMetni('yazi-tura')), true, 'yazi-tura: iki sonuçtan biri');
+    d(m.komutArg('!kalan 31.12.2026', 'kalan'), '31.12.2026', 'komutArg: metni ayırdı');
 }
 
 /* 17. Saniye cinsinden susma: 3 sn önce cevap verdiysek aynı kişi ard arda yazınca susulur */

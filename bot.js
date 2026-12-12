@@ -603,6 +603,7 @@ async function siteTuru() {
                             tampon: kanca ? kanca.olaylar : [],
                             birak: kanca ? kanca.birak : null,
                             siteKomut: siteKomutSor,
+                            surum: SURUM,
                         });
                     }
                     else await bekle(2500); // son mesaj yola çıksın

@@ -18,7 +18,7 @@
  */
 import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { komutCoz, komutMetni, mesajMetni } from './komutlar.js';
+import { komutCoz, komutArg, komutMetni, mesajMetni } from './komutlar.js';
 
 const DURUM_ADI = 'komut.json';
 const ILK_TUR_PAY_SN = 20;      // ilk turda: en fazla 20 sn geriye bak
@@ -99,7 +99,7 @@ export function dinlemeZamani(sonSn, aralikDk, simdiSn = Math.floor(Date.now() /
  */
 export async function komutlariDinle({
     sock, sonZaman, bekle, yaz, kutuphane, veriKlasoru,
-    beklemeSn = 10, beklemeDk = null, enFazlaCevap = 5, debug = false, tampon = [], birak = null, siteKomut = null,
+    beklemeSn = 10, beklemeDk = null, enFazlaCevap = 5, debug = false, tampon = [], birak = null, siteKomut = null, surum = '',
 }) {
     /* Eski ayar (dakika) verilmişse o geçerli; yoksa saniye cinsinden susma süresi. */
     const susmaSn = Math.max(0, Math.round(beklemeDk != null ? Number(beklemeDk) * 60 : Number(beklemeSn) || 0));
@@ -153,7 +153,7 @@ export async function komutlariDinle({
         if (cevap >= enFazlaCevap) { atlanan++; return atla('tur sınırı'); }
 
         /* Yerel komut (!yardim) önce; yoksa slash komutu site defterine sorulur (/teslimler). */
-        let cevapMetni = ad ? komutMetni(ad) : '';
+        let cevapMetni = ad ? komutMetni(ad, komutArg(metin, ad), { simdi: new Date(), surum }) : '';
         if (!cevapMetni && siteMi) {
             try {
                 cevapMetni = (await siteKomut(metin.trim(), jid)) || '';
