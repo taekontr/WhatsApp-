@@ -53,10 +53,10 @@ async function hazirOl(soket) {
     }
 }
 
-async function tur(soket, veri, pencereMs = 1200) {
+async function tur(soket, veri, pencereMs = 1200, tampon = []) {
     const soz = komutlariDinle({
         sock: soket, sonZaman: Date.now() + pencereMs, bekle, yaz: sessiz,
-        kutuphane, veriKlasoru: veri, beklemeDk: 5,
+        kutuphane, veriKlasoru: veri, beklemeDk: 5, tampon,
     });
     await hazirOl(soket);
     return { soz }; // sarmalıyoruz: async fonksiyondan Promise dönerse await edilir
@@ -268,7 +268,18 @@ const temizlenecek = [];
     d(r.cevap, 1, 'append tipi cevaplandı');
 }
 
-/* 15. Komut metinlerinde uzun tire/çift boşluk yok (WhatsApp'ta düzgün görünsün) */
+/* 15. Bağlanırken biriken olaylar (tampon) işlenir: çevrimdışı komut kaybolmasın */
+{
+    const veri = await yeniVeri(); temizlenecek.push(veri);
+    const s = sahteSoket();
+    const olay = { type: 'notify', messages: [mesaj('T1', '905111222333@s.whatsapp.net', '!yardim')] };
+    const { soz: p } = await tur(s, veri, 1200, [olay]);
+    const r = await p;
+    d(r.cevap, 1, 'tampondan cevap');
+    d(s.gonderiler.length, 1, 'tampon: gönderim');
+}
+
+/* 16. Komut metinlerinde uzun tire/çift boşluk yok (WhatsApp'ta düzgün görünsün) */
 {
     const m = await import('./komutlar.js');
     for (const ad of m.KOMUT_ADLARI) {

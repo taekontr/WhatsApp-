@@ -78,6 +78,8 @@ Bot, turunda bir süre bağlı kalıp **yalnız** şu komutlara cevap verir:
   o turda dinlemek **ek bağlantı** getirmez.
 - Bot **kapalıyken** gelen komut kaybolmaz: sohbet başına "son görülen zaman" işareti tutulur,
   bir sonraki pencerede yakalanır (1 saatten eski mesajlara cevap yazılmaz).
+- Bağlantı **kurulurken** gelen mesajlar da kaçmaz: `messages.upsert` kancası soket oluşturulur
+  oluşturulmaz takılır, olaylar tamponlanır ve pencere açılınca sırayla işlenir (v2.6).
 - `!yardım`, `!YARDIM`, `!Yardim` aynı sayılır (Türkçe harfler sadeleştirilir).
 - Yalnız **grup** sohbetleri: özelden cevap yok. Yalnız `!` ile başlayan, tanımlı komutlar; normal sohbete karışmaz.
 - Aynı kişiye **5 dakikada bir** cevap, tur başına en fazla 5 cevap; botun kendi mesajları ve geçmiş mesajlar yok sayılır.

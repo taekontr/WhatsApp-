@@ -91,11 +91,13 @@ export function dinlemeZamani(sonSn, aralikDk, simdiSn = Math.floor(Date.now() /
  * @param {string}   p.veriKlasoru     komut.json'un duracağı klasör
  * @param {number}  [p.beklemeDk=5]    Gönderen başına bekleme (dakika)
  * @param {number}  [p.enFazlaCevap=5] Tur başına en fazla cevap
+ * @param {Array}   [p.tampon]         Bağlanırken biriken messages.upsert olayları
+ * @param {Function}[p.birak]          Erken kancayı bırakan fonksiyon (tampon için)
  * @returns {Promise<{cevap: number, atlanan: number}>}
  */
 export async function komutlariDinle({
     sock, sonZaman, bekle, yaz, kutuphane, veriKlasoru,
-    beklemeDk = 5, enFazlaCevap = 5, debug = false,
+    beklemeDk = 5, enFazlaCevap = 5, debug = false, tampon = [], birak = null,
 }) {
     const { areJidsSameUser } = await kutuphane();
     const benler = [sock.user?.id, sock.user?.lid].filter(Boolean);
@@ -169,6 +171,21 @@ export async function komutlariDinle({
     };
 
     sock.ev.on('messages.upsert', dinleyici);
+
+    /* Erken kancayı ŞİMDİ bırak: canlı dinleyici takıldıktan sonra bırakmak,
+       arada gelen mesajın kaybolmasını engeller (tekrarlar kimlikle ayıklanıyor). */
+    if (typeof birak === 'function') {
+        try { birak(); } catch { /* yut */ }
+    }
+
+    /* Bağlantı kurulurken (dinleyici takılmadan önce) gelen olaylar: çevrimdışı
+       biriken komutlar burada olabilir. Sırayla işle. */
+    if (Array.isArray(tampon) && tampon.length) {
+        if (debug) yaz(`Bekleyen ${tampon.length} olay işleniyor.`);
+        for (const olay of tampon) dinleyici(olay);
+        tampon.length = 0;
+    }
+
     const kalan = Math.max(0, sonZaman - Date.now());
     if (kalan > 0) await bekle(kalan);
     sock.ev.off('messages.upsert', dinleyici);

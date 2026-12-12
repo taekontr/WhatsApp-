@@ -139,7 +139,12 @@ function grupKimligiDogruMu(jid) {
     return /^[0-9-]+@g\.us$/.test(jid);
 }
 
-async function baglan({ hazirOlunca, kapaninca, eslestirme = null }) {
+/**
+ * @param {object|null} kanca  Verilirse `messages.upsert` olayları bağlantı kurulur
+ *   kurulmaz toplanır (kanca.olaylar). Bağlanma anında gelen çevrimdışı mesajlar
+ *   dinleyici sonradan takıldığı için kaybolabiliyordu; bu kanca onları tutar.
+ */
+async function baglan({ hazirOlunca, kapaninca, eslestirme = null, kanca = null }) {
     const { makeWASocket, Browsers, useMultiFileAuthState, pino } = await kutuphane();
     await mkdir(OTURUM, { recursive: true, mode: 0o700 });
     const { state, saveCreds } = await useMultiFileAuthState(OTURUM);
@@ -158,6 +163,12 @@ async function baglan({ hazirOlunca, kapaninca, eslestirme = null }) {
         syncFullHistory: false, // eski mesajları istemez; varsayılan senkron kalır (LID eşleşmeleri için gerekli)
     });
     sock.ev.on('creds.update', saveCreds);
+
+    if (kanca) {
+        const topla = (olay) => kanca.olaylar.push(olay);
+        sock.ev.on('messages.upsert', topla);
+        kanca.birak = () => sock.ev.off('messages.upsert', topla);
+    }
 
     sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
         if (qr && eslestirme) {
@@ -546,9 +557,13 @@ async function siteTuru() {
     /* Komut penceresi tur başından sayılır: gönderim uzarsa dinleme kısalır, tur 60 saniyeyi aşmaz. */
     const dinlemeSonu = Date.now() + AYAR.komutPencereSn * 1000;
 
+    /* Bağlanırken gelen mesajları kaçırmamak için erken kanca */
+    const kanca = dinlenecek ? { olaylar: [], birak: null } : null;
+
     yaz(`WhatsApp'a bağlanılıyor (${gonderimler.length} mesaj${cevap.gruplari_yenile ? ', grup listesi' : ''}${dinlenecek ? ', komutlar dinlenecek' : ''}).`);
     return await new Promise((bitti) => {
         const ac = () => baglan({
+            kanca,
             hazirOlunca: async (sock) => {
                 let kod = 0;
                 try {
@@ -559,6 +574,8 @@ async function siteTuru() {
                             sock, sonZaman: dinlemeSonu, bekle, yaz, kutuphane,
                             veriKlasoru: AYAR.veriKlasoru, beklemeDk: AYAR.komutBeklemeDk,
                             debug: AYAR.komutDebug,
+                            tampon: kanca ? kanca.olaylar : [],
+                            birak: kanca ? kanca.birak : null,
                         });
                     }
                     else await bekle(2500); // son mesaj yola çıksın

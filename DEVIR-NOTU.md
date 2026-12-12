@@ -264,6 +264,10 @@ Bot artık turunda bir süre bağlı kalıp **iki komuta** cevap veriyor: `!yard
   çevrimdışı biriken komutlar bu yolla gelebiliyor). `KOMUT_DEBUG=1` ile bot gördüğü her grup
   mesajını ve atlama nedenini günlüğe yazıyor — sorun çözerken ilk bakılacak yer.
 - Kapatma: `.env` → `GRUP_KOMUTLARI=0`. Panelde "Gönderim açık" kapalıysa komutlar da susar.
+- **v2.6:** `messages.upsert` kancası soket yaratılır yaratılmaz takılıyor; bağlanma anındaki
+  (çevrimdışı birikmiş) mesajlar tampona alınıp pencere açılınca işleniyor. Öncesinde dinleyici
+  bağlantı kurulduktan sonra takıldığı için o mesajlar kaybolabiliyordu ("sadece çevrimiçiyken
+  yazarsam cevap veriyor" belirtisinin teknik sebebi).
 - **Yapılmayan:** dergi sayısı yayınlanınca otomatik duyuru. Bunun için site tarafında
   (`admin/dergi-sayi.php` yayın akışı) `wb_gruba_yaz('topluluk', ...)` kancası gerekir; şimdilik
   duyuru yolunu kullanıyor: genel duyuru yayına girince bot kendiliğinden atıyor.
