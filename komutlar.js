@@ -21,14 +21,14 @@ export const SITELER = [
 export const KOMUTLAR = {
     yardim() {
         return [
-            '*Bengi botu — komutlar*',
+            '*Bengi botu: komutlar*',
             '',
-            '!anlat-bana — botun ne yaptığını ve Bengi’nin sitelerini anlatır',
-            '!yardim — bu liste',
+            '!anlat-bana: botun ne yaptığını ve Bengi’nin sitelerini anlatır',
+            '!yardim: bu liste',
             '',
             'Bot yalnız bu komutlara cevap verir, sohbete karışmaz; aynı kişiye en çok 5 dakikada bir yazar.',
             '',
-            'Cevap anında gelmez: bot iş yokken WhatsApp’a her dakika değil, birkaç dakikada bir kısa süre bağlanır. Bu yüzden cevap 1–5 dakika gecikebilir.',
+            'Cevap anında gelmez: bot iş yokken WhatsApp’a her dakika değil, birkaç dakikada bir kısa süre bağlanır. Bu yüzden cevap 1-5 dakika gecikebilir.',
         ].join('\n');
     },
 

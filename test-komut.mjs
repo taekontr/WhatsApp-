@@ -268,5 +268,16 @@ const temizlenecek = [];
     d(r.cevap, 1, 'append tipi cevaplandı');
 }
 
+/* 15. Komut metinlerinde uzun tire/çift boşluk yok (WhatsApp'ta düzgün görünsün) */
+{
+    const m = await import('./komutlar.js');
+    for (const ad of m.KOMUT_ADLARI) {
+        const t = m.komutMetni(ad);
+        d(/[—–]/.test(t), false, `${ad}: uzun tire yok`);
+        d(t.split('\n').some((satir) => satir.trim().includes('  ')), false, `${ad}: satır içi çift boşluk yok`);
+        d(t.length > 60 && t.length < 4000, true, `${ad}: metin uzunluğu makul`);
+    }
+}
+
 for (const v of temizlenecek) await rm(v, { recursive: true, force: true });
 console.log(`${gecen} test geçti`);
