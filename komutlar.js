@@ -13,8 +13,6 @@ export const SITELER = [
     { ad: 'bengi.org.tr', url: 'https://bengi.org.tr', ne: 'topluluk sitesi: podcast, söyleşiler, duyurular' },
     { ad: 'Dergi Ütopya', url: 'https://dergiutopya.bengi.org.tr', ne: 'dergi: yeni sayı ve bütün sayılar' },
     { ad: 'Üye platformu', url: 'https://uye.bengi.org.tr', ne: 'topluluk işleri, dergi stüdyosu, ekip paneli' },
-    { ad: 'Econova', url: 'https://econova.org.tr', ne: 'Econova dergisi' },
-    { ad: 'Avalon', url: 'https://thegardenofavalon.space', ne: 'Eser’in kişisel sitesi' },
 ];
 
 /** Komut adları → üretici. Anahtarlar küçük harf, `!` olmadan. */

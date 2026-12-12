@@ -69,7 +69,7 @@ Bot, turunda bir süre bağlı kalıp **yalnız** şu komutlara cevap verir:
 
 | Komut | Ne yapar |
 |---|---|
-| `!anlat-bana` | Botun ne yaptığını ve Bengi'nin sitelerini (bengi.org.tr, Dergi Ütopya, üye platformu, Econova, Avalon) anlatır |
+| `!anlat-bana` | Botun ne yaptığını ve Bengi'nin sitelerini (bengi.org.tr, Dergi Ütopya, üye platformu) anlatır |
 | `!yardim` | Komut listesi |
 
 - Cevap anında değil: bot **iş yokken her dakika bağlanmaz**. Komutlar için en fazla
