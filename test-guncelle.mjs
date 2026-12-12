@@ -37,6 +37,7 @@ const dosyalar = {
     'bot.js': "console.log('yeni surum');\n",
     'package.json': JSON.stringify({ name: 'bengi-whatsapp-bot', version: '9.9.9' }, null, 2) + '\n',
     'README.md': '# yeni readme\n',
+    'package-lock.json': JSON.stringify({ name: 'bengi-whatsapp-bot', version: '9.9.9', packages: { '': { version: '9.9.9' } } }, null, 2) + '\n',
     // package-lock bilerek yok: npm adımı tetiklenmesin
 };
 let botJs = dosyalar['bot.js'];
@@ -70,6 +71,7 @@ async function hazirla() {
     await writeFile(join(kok, 'package.json'), JSON.stringify({ name: 'bengi-whatsapp-bot', version: '2.0.0', type: 'module' }));
     await writeFile(join(kok, '.env'), 'SITE_ANAHTARI=bwb_gizli\n');
     await mkdir(join(kok, 'veri'));
+    await mkdir(join(kok, 'node_modules')); // kurulu sayılsın: sürüm bump'ı npm ci tetiklemesin
     await writeFile(join(kok, 'veri', 'bot.log'), 'eski log\n');
     return kok;
 }
@@ -111,7 +113,8 @@ function calistir(kok, ek = {}) {
     const durum = JSON.parse(await readFile(join(kok, '.guncelle.json'), 'utf8'));
     d(durum.sha, SHA, 'durum dosyası yazıldı');
     d(ISTENEN.some((y) => y.includes('contents/bot.js')), true, 'bot.js istendi');
-    d(ISTENEN.some((y) => y.includes('contents/package-lock.json')), true, 'lock soruldu (404 olabilir)');
+    d(ISTENEN.some((y) => y.includes('contents/package-lock.json')), true, 'lock soruldu');
+    d(r.stdout.includes('bağımlılıklar kuruluyor') || r.stdout.includes('Bağımlılıklar değişti'), false, 'sürüm değişti, npm ci yok');
 
     /* 2. Aynı commit: hiçbir dosya istenmez */
     ISTENEN.length = 0;

@@ -211,11 +211,22 @@ async function main() {
         }
     }
 
-    /* 4) Bağımlılıklar değişti mi */
-    const lockDegisti = yeni['package-lock.json'] &&
-        (!eski['package-lock.json'] || !yeni['package-lock.json'].equals(eski['package-lock.json']));
-    if (lockDegisti) {
-        yaz('package-lock.json değişti, bağımlılıklar kuruluyor…');
+    /* 4) Bağımlılıklar değişti mi
+       Yalnız sürüm numarası değiştiyse npm ci çalıştırmıyoruz: gereksiz ağ + risk. */
+    const imza = (buf) => {
+        try {
+            const d = JSON.parse(String(buf));
+            const al = (x) => JSON.stringify(Object.entries(x || {}).sort());
+            return al(d.dependencies) + '|' + al(d.devDependencies) + '|' + al(d.optionalDependencies);
+        } catch {
+            return null;
+        }
+    };
+    const bagimlilikDegisti = Boolean(yeni['package.json']) &&
+        imza(yeni['package.json']) !== (eski['package.json'] ? imza(eski['package.json']) : null);
+    const modulYok = !existsSync(join(KOK, 'node_modules'));
+    if (bagimlilikDegisti || modulYok) {
+        yaz(modulYok ? 'node_modules yok, bağımlılıklar kuruluyor…' : 'Bağımlılıklar değişti, kuruluyor…');
         const hata = await npmKur();
         if (hata) yaz(`UYARI: npm ci başarısız (${hata}) — node_modules eski hâline döndürüldü.`);
         else yaz('Bağımlılıklar kuruldu.');
