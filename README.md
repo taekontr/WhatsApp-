@@ -83,6 +83,8 @@ Bot, turunda bir süre bağlı kalıp **yalnız** şu komutlara cevap verir:
 - Aynı kişiye **5 dakikada bir** cevap, tur başına en fazla 5 cevap; botun kendi mesajları ve geçmiş mesajlar yok sayılır.
 - Metinler `komutlar.js` içinde: yeni site eklemek bir satır, yeni komut eklemek bir fonksiyon.
 - Kapatmak: `.env`'de `GRUP_KOMUTLARI=0`. Aralık/istek sıklığı: `KOMUT_ARALIGI_DK`, `KOMUT_PENCERE_SN` (15–45).
+- Sorun çözerken: `.env`'ye `KOMUT_DEBUG=1` ekle → bot gördüğü her grup mesajını ve neden atladığını
+  `veri/bot.log`'a yazar (`Gördüm: tip=… metin=…`, `Komut atlandı (…).`). İş bitince sil.
 - Panelde **Gönderim açık** kapalıysa bot komutlara da cevap vermez (tek anahtar).
 
 **Yük/risk:** her dakika bağlanmak günde 1440 el sıkışması demek. 5 dakikalık aralıkla bu **288**'e düşer;

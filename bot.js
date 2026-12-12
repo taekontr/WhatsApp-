@@ -73,6 +73,7 @@ const AYAR = {
     komutAraligiDk: Math.max(1, Number(env.KOMUT_ARALIGI_DK || 5)),
     komutPencereSn: Math.min(45, Math.max(15, Number(env.KOMUT_PENCERE_SN || 25))),
     komutBeklemeDk: Math.max(1, Number(env.KOMUT_BEKLEME_DK || 5)),
+    komutDebug: env.KOMUT_DEBUG === '1',
 };
 const SITE_MODU = AYAR.siteAnahtari !== '';
 const OTURUM = join(AYAR.veriKlasoru, 'oturum');
@@ -557,6 +558,7 @@ async function siteTuru() {
                         await komutlariDinle({
                             sock, sonZaman: dinlemeSonu, bekle, yaz, kutuphane,
                             veriKlasoru: AYAR.veriKlasoru, beklemeDk: AYAR.komutBeklemeDk,
+                            debug: AYAR.komutDebug,
                         });
                     }
                     else await bekle(2500); // son mesaj yola çıksın

@@ -1,6 +1,6 @@
 {
   "name": "bengi-whatsapp-bot",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "private": true,
   "description": "Bengi duyurularını ve yönetim panelinden yazılan mesajları WhatsApp duyuru gruplarına atan küçük bot",
   "type": "module",

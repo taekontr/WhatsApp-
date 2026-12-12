@@ -129,7 +129,7 @@ const temizlenecek = [];
             mesaj('D6', '905777777777@s.whatsapp.net', null),
         ],
     });
-    s.ev.yay('messages.upsert', { type: 'append', messages: [mesaj('D7', '905888888888@s.whatsapp.net', '!yardim')] });
+    s.ev.yay('messages.upsert', { type: 'append', messages: [mesaj('D7', '905888888888@s.whatsapp.net', 'merhaba')] });
     const r = await p;
     d(r.cevap, 0, 'filtre: cevap yok');
     d(s.gonderiler.length, 0, 'filtre: gönderim yok');
@@ -256,6 +256,16 @@ const temizlenecek = [];
     s.ev.yay('messages.upsert', { type: 'notify', messages: [mesaj('K1', '905654654654@s.whatsapp.net', '!yardim')] });
     const r = await p;
     d(r.cevap, 0, 'eski biçimdeki bekleme korunur');
+}
+
+/* 14. 'append' tipiyle (bağlanınca toplu gelen) komut da cevaplanır */
+{
+    const veri = await yeniVeri(); temizlenecek.push(veri);
+    const s = sahteSoket();
+    const { soz: p } = await tur(s, veri);
+    s.ev.yay('messages.upsert', { type: 'append', messages: [mesaj('L1', '905147147147@s.whatsapp.net', '!yardim')] });
+    const r = await p;
+    d(r.cevap, 1, 'append tipi cevaplandı');
 }
 
 for (const v of temizlenecek) await rm(v, { recursive: true, force: true });

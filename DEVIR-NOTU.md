@@ -260,6 +260,9 @@ Bot artık turunda bir süre bağlı kalıp **iki komuta** cevap veriyor: `!yard
   cevap gelmedi). Artık sohbet işareti kullanılıyor: mesaj işaretten yeniyse, tur başında gelmemiş
   olsa da cevaplanır. 1 saatten eski mesajlara cevap yok; aynı mesaj kimliği ikinci kez işlenmez.
   `!yardım` gibi Türkçe harfli yazımlar da `!yardim` sayılıyor.
+- **v2.5:** `messages.upsert` tipi `append` de işleniyor (bağlanınca toplu gelen mesajlar;
+  çevrimdışı biriken komutlar bu yolla gelebiliyor). `KOMUT_DEBUG=1` ile bot gördüğü her grup
+  mesajını ve atlama nedenini günlüğe yazıyor — sorun çözerken ilk bakılacak yer.
 - Kapatma: `.env` → `GRUP_KOMUTLARI=0`. Panelde "Gönderim açık" kapalıysa komutlar da susar.
 - **Yapılmayan:** dergi sayısı yayınlanınca otomatik duyuru. Bunun için site tarafında
   (`admin/dergi-sayi.php` yayın akışı) `wb_gruba_yaz('topluluk', ...)` kancası gerekir; şimdilik

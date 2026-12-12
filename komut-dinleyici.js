@@ -95,7 +95,7 @@ export function dinlemeZamani(sonSn, aralikDk, simdiSn = Math.floor(Date.now() /
  */
 export async function komutlariDinle({
     sock, sonZaman, bekle, yaz, kutuphane, veriKlasoru,
-    beklemeDk = 5, enFazlaCevap = 5,
+    beklemeDk = 5, enFazlaCevap = 5, debug = false,
 }) {
     const { areJidsSameUser } = await kutuphane();
     const benler = [sock.user?.id, sock.user?.lid].filter(Boolean);
@@ -110,53 +110,61 @@ export async function komutlariDinle({
     let atlanan = 0;
     let degisti = false;
 
-    const isle = async (m) => {
-        if (!m?.key || m.key.fromMe) return;
+    const isle = async (m, tip = '') => {
+        const atla = (neden) => { if (debug) yaz(`Komut atlandı (${neden}).`); };
+        if (!m?.key) return;
+        if (m.key.fromMe) return atla('kendi mesajımız');
+
         const jid = String(m.key.remoteJid || '');
-        if (!jid.endsWith('@g.us')) return;                        // özelden cevap yok
+        if (!jid.endsWith('@g.us')) return atla('grup değil');
+        const metin = mesajMetni(m);
+        if (debug) yaz(`Gördüm: tip=${tip} sohbet=${jid} sn=${Number(m.messageTimestamp) || 0} metin=${JSON.stringify(metin.slice(0, 60))}`);
 
         if (m.key.id) {
-            if (islenen.has(m.key.id)) return;                     // aynı mesaj iki kez
+            if (islenen.has(m.key.id)) return atla('aynı mesaj iki kez');
             islenen.add(m.key.id);
         }
 
         const sn = Number(m.messageTimestamp) || 0;
-        if (!sn) return;
-        if (sn < simdiSn - EN_ESKI_SN) return;                     // 1 saatten eski
+        if (!sn) return atla('zaman damgası yok');
+        if (sn < simdiSn - EN_ESKI_SN) return atla('1 saatten eski');
 
         const son = Number(durum.sonlar[jid]) || 0;
         const esik = son > 0 ? son - GERI_PAY_SN : simdiSn - ILK_TUR_PAY_SN;
-        if (sn < esik) return;                                     // geçmiş / tekrar gelen
+        if (sn < esik) return atla(`geçmiş (mesaj ${sn}, eşik ${esik})`);
 
         if (sn > son) { durum.sonlar[jid] = sn; degisti = true; }  // sohbet işareti ilerlesin
 
         const gonderen = String(m.key.participant || m.participant || '');
-        if (!gonderen || benMiyim(gonderen)) return;                // kendi mesajımız
+        if (!gonderen) return atla('gönderen yok');
+        if (benMiyim(gonderen)) return atla('kendi numaramız');
 
-        const ad = komutCoz(mesajMetni(m));
-        if (!ad) return;                                           // tanınmayan: sessiz
+        const ad = komutCoz(metin);
+        if (!ad) return atla('tanınan komut değil');
 
-        if (simdiSn - (durum.cevaplar[gonderen] || 0) < beklemeDk * 60) { atlanan++; return; }
-        if (cevap >= enFazlaCevap) { atlanan++; return; }
+        if (simdiSn - (durum.cevaplar[gonderen] || 0) < beklemeDk * 60) { atlanan++; return atla('bekleme süresi'); }
+        if (cevap >= enFazlaCevap) { atlanan++; return atla('tur sınırı'); }
 
-        const metin = komutMetni(ad);
-        if (!metin) return;
+        const cevapMetni = komutMetni(ad);
+        if (!cevapMetni) return;
 
         cevap++;
         durum.cevaplar[gonderen] = simdiSn;
         degisti = true;
         try {
-            await sock.sendMessage(jid, { text: metin }, { quoted: m });
+            await sock.sendMessage(jid, { text: cevapMetni }, { quoted: m });
             yaz(`Komut cevaplandı: !${ad}`);
         } catch (h) {
             yaz(`Komut cevabı gitmedi (!${ad}):`, h.message);
         }
     };
 
+    /* 'notify' = canlı gelen; 'append' = bağlanınca toplu gelen (çevrimdışı birikmiş olabilir).
+       İkisi de işlenir; zaman işareti + mesaj kimliği tekrarı engelliyor. */
     const dinleyici = ({ messages, type } = {}) => {
-        if (type !== 'notify' || !Array.isArray(messages)) return;
+        if ((type !== 'notify' && type !== 'append') || !Array.isArray(messages)) return;
         for (const m of messages) {
-            isler.push(isle(m).catch((h) => yaz('Komut işlenemedi:', h.message)));
+            isler.push(isle(m, type).catch((h) => yaz('Komut işlenemedi:', h.message)));
         }
     };
 
